@@ -17,7 +17,7 @@ const INTERSECTION_SCALE = 1.45
 const SIDEWALK_CORNER = 15.5
 const SIDEWALK_CURB_RADIUS = 4
 const SIDEWALK_OUTER_CORNER = 21.5
-const ADVERTISEMENT_POSTER_URL = `${import.meta.env.BASE_URL}posters/caodong-no-party-asia-tour.jpg`
+const ADVERTISEMENT_POSTER_URL = `${import.meta.env?.BASE_URL ?? '/'}posters/caodong-no-party-asia-tour.jpg`
 
 function rng(seed = 7349821) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296

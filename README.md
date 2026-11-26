@@ -1,86 +1,33 @@
 # 차오동 — Form in place
 
-Three.js로 구현한 고정 시점의 3D 로고 장면입니다. 블랙 크롬 로고 조형물 주변의 교차로와 횡단보도를 화면에 크게 배치했습니다. 네 모퉁이의 보행 경로에는 벽돌 인도와 경계석이 있고, 중앙에는 아스팔트 차도와 횡단보도가 있습니다. 차량과 보행자는 교차로와 같은 비율로 확대되어 움직입니다.
+Three.js로 만든 차오동 3D 교차로 장면입니다. 검은 크롬 로고 조형물, 차량과 보행자, 신호등, 옥외 광고가 포함되어 있습니다.
 
-각 인도의 차도 쪽 둥근 경계석 바로 안쪽에 진회색 ㄱ자형 신호등 기둥이 있습니다. 가로대 끝의 차량 신호불은 차도 위에, 두 방향의 보행 신호불은 같은 기둥에 붙어 있습니다. 각 신호불은 차나 사람이 해당 교차로로 접근하는 방향을 향합니다. 가로대는 서로 교차하지 않습니다. 신호는 30초마다 번갈아 전환되며, 차량 신호는 전환 전에 황색과 적색을 표시하고 보행 신호는 걷는 사람과 서 있는 사람 모양으로 표시됩니다.
-
-```sh
-npm install
-npm run dev
-```
-
-출력된 로컬 주소의 `/`에서 장면을 볼 수 있습니다. 드래그나 자동 회전 없이 고정된 카메라를 사용하며, 전체 화면과 정보 표시 전환을 지원합니다.
-
-## GitHub Pages 배포
-
-`main` 브랜치에 변경 사항을 푸시하면 [배포 워크플로](.github/workflows/deploy-pages.yml)가 정적 사이트를 빌드해 GitHub Pages에 올립니다. 배포 빌드에서는 저장소 경로 `/Interactive_web_sky/`가 이미지, 텍스처, 3D 모델 주소에 적용됩니다.
-
-1. GitHub 저장소 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 설정합니다.
-2. 변경 사항을 `main`에 푸시하고 **Actions** 탭에서 `Deploy to GitHub Pages` 실행 결과를 확인합니다.
-3. 성공하면 `https://znaonena.github.io/Interactive_web_sky/`에서 차오동 장면을 엽니다.
-
-로컬에서 배포 빌드를 확인하려면 `npm run build:pages`를 실행합니다. 기존 `npm run dev`는 계속 `/`에서 실행됩니다. 인형뽑기 예제는 `?example=5`로 열 수 있습니다. 하늘의숲 예제는 WebSocket 서버가 필요하므로 정적 호스팅인 GitHub Pages에서는 멀티플레이 기능을 사용할 수 없습니다.
-
-## 로고와 재질
-
-- 제공된 `차오동 로고.jpg`의 검은 픽셀을 추적해 외곽 1개와 구멍 8개를 보존합니다.
-- `scripts/trace-logo.mjs`로 윤곽을 다시 생성할 수 있습니다. 벡터 결과는 `src/assets/logo-vector.svg`, 3D 형상 데이터는 `src/assets/logo-contours.json`에 있습니다.
-- 로고는 높이 12.8m의 블랙 크롬 재질이며, 두 하단을 지지대로 받칩니다.
-- 아스팔트 컬러·노멀·러프니스 맵과 HDR 환경은 `public/textures`에 포함되어 있습니다. 출처는 [텍스처 안내](public/textures/README.md)를 참고하세요.
-
-## 기존 예제
-
-- `/claw` 또는 `/?example=5` — 기존 3D 인형뽑기
-- `/examples/6` 또는 `/?example=6` — 하늘의숲
-
----
-
-# 예제 06 — 하늘의숲
-
-보라빛 밤의 3D 놀이공원입니다. 같은 로컬 네트워크의 사용자들이 한 공원에서 만납니다.
-
-## 실행
+## 로컬 실행
 
 Node.js 22.18 이상이 필요합니다.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-Vite가 출력하는 `Network` 주소 뒤에 `/examples/6`을 붙여 엽니다. 같은 Wi-Fi 또는 LAN에 연결한 다른 기기에서도 **서버 컴퓨터의 IP 주소**로 접속합니다. 화면의 **초대 링크** 버튼으로 이 주소를 복사할 수 있습니다.
-
-예: `http://192.168.0.10:5173/examples/6`
-
-배포용 빌드로 로컬 서버를 실행하려면:
-
-```sh
-npm run build
-npm start
-```
-
-서버는 `0.0.0.0:5173`에서 HTTP와 WebSocket을 함께 제공합니다. 포트는 `PORT` 환경 변수로 변경할 수 있습니다. 서버를 종료하면 공원 상태가 초기화됩니다.
-
-## 예제 주소
-
-- `/` — 차오동 교차로 조형물
-- `/claw` — 기존 3D 인형뽑기
-- `/examples/6` — 하늘의숲
-
-## 조작
-
-- 입장할 때 닉네임을 입력합니다. 동물 종류와 의상은 서버에서 새로 배정합니다.
-- 방향키 또는 터치 조이스틱으로 이동합니다.
-- 안내에서 놀이기구를 선택하면 입구가 표시됩니다. 입구 가까이에서 **탑승하기**를 누릅니다.
-- 롤러코스터·회전목마·바이킹은 모두 함께 운행합니다. 탑승 대기 중에는 내릴 수 있고, 운행이 끝나면 자동으로 내립니다.
-- 스낵코너에서는 입장 선물인 100 별코인으로 솜사탕·팝콘·코코아를 사 먹습니다. 실제 결제는 없습니다.
-- 연결이 끊어지면 다시 닉네임을 입력해 입장할 수 있습니다. 최대 32명까지 동시 입장합니다.
+터미널에 표시된 주소의 `/`에서 장면을 열 수 있습니다.
 
 ## 검증
 
 ```sh
 npm test
 npm run build
+npm run build:pages
 ```
 
-서버가 이동 범위, 좌석 수, 탑승 시간, 코인과 구매를 검증합니다. 캐릭터 위치와 음식, 탑승 정보는 WebSocket으로 공유됩니다.
+## GitHub Pages
+
+이 프로젝트의 Git 원격 저장소는 `znaonena/Interactive_web_sky`입니다. `main`에 푸시하면 [배포 워크플로](.github/workflows/deploy-pages.yml)가 빌드하고 `https://znaonena.github.io/Interactive_web_sky/`에 배포합니다. 저장소 **Settings → Pages → Build and deployment → Source**는 **GitHub Actions**로 설정합니다. 다른 이름의 저장소로 옮길 경우 `vite.config.ts`의 Pages `base` 경로도 바꿔야 합니다.
+
+## 자료
+
+- 원본 로고: `차오동 로고.jpg`. `npm run trace:logo`는 `src/assets/logo-vector.svg`와 `src/assets/logo-contours.json`을 다시 만듭니다.
+- 포스터: `public/posters`.
+- 보행자 모델과 출처: [모델 안내](public/models/pedestrians/README.md).
+- 아스팔트 텍스처와 HDR 환경의 출처: [텍스처 안내](public/textures/README.md).
