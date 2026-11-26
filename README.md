@@ -11,6 +11,16 @@ npm run dev
 
 출력된 로컬 주소의 `/`에서 장면을 볼 수 있습니다. 드래그나 자동 회전 없이 고정된 카메라를 사용하며, 전체 화면과 정보 표시 전환을 지원합니다.
 
+## GitHub Pages 배포
+
+`main` 브랜치에 변경 사항을 푸시하면 [배포 워크플로](.github/workflows/deploy-pages.yml)가 정적 사이트를 빌드해 GitHub Pages에 올립니다. 배포 빌드에서는 저장소 경로 `/Interactive_web_sky/`가 이미지, 텍스처, 3D 모델 주소에 적용됩니다.
+
+1. GitHub 저장소 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 설정합니다.
+2. 변경 사항을 `main`에 푸시하고 **Actions** 탭에서 `Deploy to GitHub Pages` 실행 결과를 확인합니다.
+3. 성공하면 `https://znaonena.github.io/Interactive_web_sky/`에서 차오동 장면을 엽니다.
+
+로컬에서 배포 빌드를 확인하려면 `npm run build:pages`를 실행합니다. 기존 `npm run dev`는 계속 `/`에서 실행됩니다. 인형뽑기 예제는 `?example=5`로 열 수 있습니다. 하늘의숲 예제는 WebSocket 서버가 필요하므로 정적 호스팅인 GitHub Pages에서는 멀티플레이 기능을 사용할 수 없습니다.
+
 ## 로고와 재질
 
 - 제공된 `차오동 로고.jpg`의 검은 픽셀을 추적해 외곽 1개와 구멍 8개를 보존합니다.

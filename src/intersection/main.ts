@@ -10,7 +10,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     </div>
     <div class="scene-vignette" aria-hidden="true"></div>
     <header class="scene-header scene-interface">
-      <a class="scene-brand" href="/" aria-label="차오동 홈"><img src="${logoUrl}" alt="" /><span>차오동<span class="brand-subtitle">OBJECTS IN CONTEXT</span></span></a>
+      <a class="scene-brand" href="${import.meta.env.BASE_URL}" aria-label="차오동 홈"><img src="${logoUrl}" alt="" /><span>차오동<span class="brand-subtitle">OBJECTS IN CONTEXT</span></span></a>
       <div class="scene-header-right"><span class="study-number">SPATIAL STUDY <span>001</span></span><button id="fullscreen" class="icon-button" aria-label="전체 화면" title="전체 화면"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
     </header>
     <div class="scene-index scene-interface"><span class="live-indicator"></span> INTERSECTION <span>/ FIXED VIEW</span></div>

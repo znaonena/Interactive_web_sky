@@ -8,6 +8,7 @@
     "start": "node server/index.mjs",
     "test": "node --test tests/*.test.ts tests/*.test.mjs",
     "build": "tsc && vite build",
+    "build:pages": "tsc && vite build --mode pages",
     "preview": "vite preview",
     "trace:logo": "node scripts/trace-logo.mjs"
   },

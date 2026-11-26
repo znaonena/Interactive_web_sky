@@ -17,7 +17,7 @@ const INTERSECTION_SCALE = 1.45
 const SIDEWALK_CORNER = 15.5
 const SIDEWALK_CURB_RADIUS = 4
 const SIDEWALK_OUTER_CORNER = 21.5
-const ADVERTISEMENT_POSTER_URL = '/posters/caodong-no-party-asia-tour.jpg'
+const ADVERTISEMENT_POSTER_URL = `${import.meta.env.BASE_URL}posters/caodong-no-party-asia-tour.jpg`
 
 function rng(seed = 7349821) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296
@@ -349,10 +349,10 @@ export class IntersectionScene {
   private async loadSurfaceAssets() {
     const textureLoader = new THREE.TextureLoader()
     const [color, normal, roughness, environment] = await Promise.all([
-      textureLoader.loadAsync('/textures/asphalt-color.jpg'),
-      textureLoader.loadAsync('/textures/asphalt-normal.jpg'),
-      textureLoader.loadAsync('/textures/asphalt-roughness.jpg'),
-      new HDRLoader().setDataType(THREE.FloatType).loadAsync('/textures/industrial-sunset.hdr'),
+      textureLoader.loadAsync(`${import.meta.env.BASE_URL}textures/asphalt-color.jpg`),
+      textureLoader.loadAsync(`${import.meta.env.BASE_URL}textures/asphalt-normal.jpg`),
+      textureLoader.loadAsync(`${import.meta.env.BASE_URL}textures/asphalt-roughness.jpg`),
+      new HDRLoader().setDataType(THREE.FloatType).loadAsync(`${import.meta.env.BASE_URL}textures/industrial-sunset.hdr`),
     ])
     if (this.disposed) { [color, normal, roughness, environment].forEach(texture => texture.dispose()); return }
     for (const texture of [color, normal, roughness]) {

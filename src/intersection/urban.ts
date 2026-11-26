@@ -11,7 +11,7 @@ const GROUND_FLOOR_HEIGHT = 4.6
 const FLOOR_HEIGHT = 3.6
 const BUILDING_HEIGHT = GROUND_FLOOR_HEIGHT + (BUILDING_FLOORS - 1) * FLOOR_HEIGHT
 // Replace this file to change the printed outdoor advertisement.
-const FACADE_POSTER_URL = '/posters/caodong-asia-tour.png'
+const FACADE_POSTER_URL = `${import.meta.env.BASE_URL}posters/caodong-asia-tour.png`
 
 function randomSequence(seed: number) {
   return () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296

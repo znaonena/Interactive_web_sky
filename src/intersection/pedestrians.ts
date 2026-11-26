@@ -400,11 +400,11 @@ export class PedestrianEnsemble {
     ensemble.group.name = 'pedestrians-and-dog'
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     const modelNames = [...new Set(PEOPLE.map(spec => spec.model))]
-    const modelFiles = await Promise.all(modelNames.map(name => loader.loadAsync(`/models/pedestrians/${name}.glb`)))
+    const modelFiles = await Promise.all(modelNames.map(name => loader.loadAsync(`${import.meta.env.BASE_URL}models/pedestrians/${name}.glb`)))
     const loaded = new Map(modelNames.map((name, index) => [name, modelFiles[index]] as const))
     const [dogFile, skateboardFile] = await Promise.all([
-      loader.loadAsync('/models/pedestrians/dog.glb'),
-      loader.loadAsync('/models/pedestrians/skateboard.glb'),
+      loader.loadAsync(`${import.meta.env.BASE_URL}models/pedestrians/dog.glb`),
+      loader.loadAsync(`${import.meta.env.BASE_URL}models/pedestrians/skateboard.glb`),
     ])
 
     for (let index = 0; index < PEOPLE.length; index++) {

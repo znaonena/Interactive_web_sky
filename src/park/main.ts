@@ -11,7 +11,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     <canvas id="park-canvas" aria-label="보라빛 밤의 3D 놀이공원 하늘의숲"></canvas>
     <div class="park-vignette"></div>
     <header class="park-header">
-      <a href="/" class="park-brand" title="기존 인형뽑기 예제로 돌아가기"><span class="forest-mark">${tree}</span><span><strong>하늘의숲</strong><small>SKY FOREST · EXAMPLE 06</small></span></a>
+      <a href="${import.meta.env.BASE_URL}" class="park-brand" title="차오동 홈으로 돌아가기"><span class="forest-mark">${tree}</span><span><strong>하늘의숲</strong><small>SKY FOREST · EXAMPLE 06</small></span></a>
       <div class="night-pill"><span>✧</span> 오늘 밤도, 반짝이는 순간들</div>
       <div class="header-actions"><span class="online-pill"><i></i><b id="online-count">0</b>명 함께하는 중</span><button id="share-park" class="icon-button" type="button" title="같은 네트워크의 친구 초대">초대 링크 ↗</button><button id="leave-park" class="icon-button joined-only" type="button">나가기</button></div>
     </header>
@@ -43,7 +43,7 @@ let socket: WebSocket | null = null
 let ownId = '', players: Player[] = [], epoch = Date.now(), clockOffset = 0
 let selected: RideId | 'snack' = 'carousel'
 let manualSelectionAt = 0, reconnectTimer = 0, reconnectAttempt = 0, toastTimer = 0
-let shareUrl = location.origin + '/examples/6', joining = false, renderingFailed = false
+let shareUrl = location.origin + import.meta.env.BASE_URL + '?example=6', joining = false, renderingFailed = false
 let lastFrame = performance.now(), lastUI = 0
 const keys = new Set<string>()
 const touch = { x: 0, z: 0 }

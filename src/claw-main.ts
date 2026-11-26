@@ -9,7 +9,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="./" aria-label="Plush Club 홈"><span class="brand-symbol">${star}</span><span>plush club<span class="brand-period">.</span></span></a>
-      <a class="header-center" href="/examples/6">06 · 하늘의숲으로 가기 ↗</a>
+      <a class="header-center" href="${import.meta.env.BASE_URL}?example=6">06 · 하늘의숲으로 가기 ↗</a>
       <button class="refill-button" id="refill" type="button"><span>↻</span> 인형 다시 채우기</button>
     </header>
     <section class="experience" aria-label="3차원 인형뽑기 게임">
