@@ -1,0 +1,27 @@
+{
+  "name": "notefolio",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "start": "node server/index.mjs",
+    "test": "node --test tests/*.test.ts tests/*.test.mjs",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "trace:logo": "node scripts/trace-logo.mjs"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "sharp": "^0.35.5",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.5"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.22.1"
+  }
+}
