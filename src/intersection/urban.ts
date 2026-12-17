@@ -3,7 +3,7 @@ import { BLOCK_EXTENT, checkBuildingClearances, createStreetExtensions } from '.
 import { cornerSignalState } from './traffic.ts'
 
 export const ROAD_HALF = 11.5
-export const CAMERA_FOV = 30
+export const CAMERA_FOV = 25
 export const CAMERA_TARGET = new THREE.Vector3(0, 6, 0)
 export const CAMERA_POSITION = new THREE.Vector3(-24, 76, 82)
 const BUILDING_FLOORS = 10

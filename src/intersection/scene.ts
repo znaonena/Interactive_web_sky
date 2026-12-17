@@ -1,23 +1,41 @@
+import { framedView, type GraphicFrame } from './graphic-focus'
 import * as THREE from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
 import contours from '../assets/logo-contours.json'
-import { CAMERA_FOV, CAMERA_POSITION, CAMERA_TARGET } from './urban'
+import { CAMERA_FOV, CAMERA_POSITION, CAMERA_TARGET, ROAD_HALF } from './urban'
+import { SIDEWALK_OUTER_EDGE } from './routes'
 import { GROUND_SIZE } from './street-blocks'
+import { createOuterBuildings } from './buildings'
+import { createCornerGiftShop } from './gift-shop'
+import type { PaperPosterHover } from './paper-poster-hover'
+import { ProjectedLogoShadow, placeSunForShadowTip, sampleDaylight } from './sun-interaction'
 import { PedestrianEnsemble } from './pedestrians'
-import { CarEnsemble } from './cars'
+import { CarEnsemble, createParkedSedan } from './cars'
+import { CROSSWALK_CENTER_DISTANCE, CROSSWALK_DEPTH } from './crossing'
+import { createParkedTruck } from './parked-truck'
+import { createManholeCover } from './manhole-cover'
+import { PARKING_BOUNDARIES, TRUCK_PARKING, TRUCK_PARKING_END } from './truck-parking'
 import { SCENE_TRAFFIC_OFFSET_SECONDS, signalState, type CrossingAxis } from './traffic'
 
 type Point = [number, number]
+type FocusTarget = { subject: 'truck' | 'manhole' | 'posters' | 'storefront' | 'graffiti'; frame: GraphicFrame; destination?: 'music' | 'social' | 'shopProduct' }
+type CameraView = ReturnType<typeof framedView>
 type TrafficSignal = { axis: CrossingAxis; red: THREE.MeshStandardMaterial; amber: THREE.MeshStandardMaterial; green: THREE.MeshStandardMaterial }
 type PedestrianSignal = { axis: CrossingAxis; stop: THREE.MeshBasicMaterial; walk: THREE.MeshBasicMaterial }
 const LOGO_HEIGHT = 12.8
+const LOGO_GROUND_CLEARANCE = .65
+const LOGO_FLOAT_AMPLITUDE = .22
+const LOGO_FLOAT_PERIOD = 3.8
 const INTERSECTION_SCALE = 1.45
 const SIDEWALK_CORNER = 15.5
 const SIDEWALK_CURB_RADIUS = 4
-const SIDEWALK_OUTER_CORNER = 21.5
-const ADVERTISEMENT_POSTER_URL = `${import.meta.env?.BASE_URL ?? '/'}posters/caodong-no-party-asia-tour.jpg`
+// Keep the original three-lot block depth when moving the frontage toward the road.
+const BUILDING_BLOCK_DEPTH = GROUND_SIZE / 2 - 21.5 * INTERSECTION_SCALE
+const SIDEWALK_CURB_HEIGHT = .035
+const SIDEWALK_CURB_Y = .019
+const PARKING_CENTER_Z = -(TRUCK_PARKING.roadLine + TRUCK_PARKING.curbLine) / 2
 
 function rng(seed = 7349821) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 4294967296
@@ -31,10 +49,10 @@ function makeAsphaltTexture() {
   const image = ctx.createImageData(1024, 1024)
   for (let i = 0; i < image.data.length; i += 4) {
     const grain = (random() - .5) * 32 + (random() - .5) * 12
-    const value = Math.max(14, Math.min(88, 43 + grain))
-    image.data[i] = value + 2
-    image.data[i + 1] = value + 3
-    image.data[i + 2] = value + 5
+    const value = 68 + grain * .65
+    image.data[i] = value + 5
+    image.data[i + 1] = value + 1
+    image.data[i + 2] = value - 6
     image.data[i + 3] = 255
   }
   ctx.putImageData(image, 0, 0)
@@ -66,23 +84,23 @@ function makeBrickSidewalkTexture() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 512
   const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#344a5c'
+  ctx.fillStyle = '#68645b'
   ctx.fillRect(0, 0, 512, 512)
 
   const brickWidth = 128, brickHeight = 64, joint = 5
-  const colors = ['#567e9a', '#5e86a2', '#4f7592', '#648aa5', '#4c718c', '#5a819e']
+  const colors = ['#999286', '#a19a8e', '#656563', '#9e9387', '#575856', '#a0998b']
   for (let row = 0; row < 8; row++) {
     for (let col = -1; col < 5; col++) {
       const x = col * brickWidth + (row % 2) * brickWidth / 2
       const y = row * brickHeight
       ctx.fillStyle = colors[Math.floor(random() * colors.length)]
       ctx.fillRect(x + joint / 2, y + joint / 2, brickWidth - joint, brickHeight - joint)
-      ctx.fillStyle = 'rgba(218,241,250,.11)'
+      ctx.fillStyle = 'rgba(226,219,198,.10)'
       ctx.fillRect(x + joint / 2 + 2, y + joint / 2 + 2, brickWidth - joint - 4, 2)
-      ctx.fillStyle = 'rgba(27,48,61,.13)'
+      ctx.fillStyle = 'rgba(55,50,40,.14)'
       ctx.fillRect(x + joint / 2 + 2, y + brickHeight - joint / 2 - 4, brickWidth - joint - 4, 2)
       for (let grain = 0; grain < 18; grain++) {
-        ctx.fillStyle = random() < .5 ? 'rgba(35,66,80,.1)' : 'rgba(205,230,242,.09)'
+        ctx.fillStyle = random() < .5 ? 'rgba(59,53,44,.12)' : 'rgba(221,214,193,.10)'
         ctx.fillRect(x + joint + random() * (brickWidth - joint * 2), y + joint + random() * (brickHeight - joint * 2), 2 + random() * 9, 1 + random() * 3)
       }
     }
@@ -170,7 +188,7 @@ function makePaintMask() {
   const random = rng(817)
   ctx.fillStyle = '#f4f4f4'; ctx.fillRect(0, 0, 512, 512)
   for (let i = 0; i < 9500; i++) {
-    const gray = Math.floor(random() * 180)
+    const gray = Math.floor(72 + random() * 124)
     ctx.fillStyle = `rgb(${gray},${gray},${gray})`
     const radius = .4 + random() * 2
     ctx.fillRect(random() * 512, random() * 512, radius, radius * (1 + random() * 2))
@@ -232,10 +250,22 @@ function pathFromPoints(points: Point[], target: THREE.Path) {
   target.closePath()
 }
 
+function createLogoShape() {
+  const shape = new THREE.Shape()
+  pathFromPoints(contours.outer as Point[], shape)
+  for (const holePoints of contours.holes) {
+    const hole = new THREE.Path()
+    pathFromPoints(holePoints as Point[], hole)
+    shape.holes.push(hole)
+  }
+  return shape
+}
+
 export class IntersectionScene {
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, .1, 320)
+  private readonly overviewCamera: THREE.PerspectiveCamera
   private resizeObserver: ResizeObserver
   private frame = 0
   private stage: HTMLElement
@@ -245,7 +275,96 @@ export class IntersectionScene {
   private pedestrianSignals: PedestrianSignal[] = []
   private pedestrians?: PedestrianEnsemble
   private cars: CarEnsemble
+  private skyLight!: THREE.HemisphereLight
+  private sunLight!: THREE.DirectionalLight
+  private rimLight!: THREE.DirectionalLight
+  private readonly logo: THREE.Mesh
+  private readonly logoRestY: number
+  private readonly logoShadow: ProjectedLogoShadow
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  private readonly parkedTruck: ReturnType<typeof createParkedTruck>
+  private readonly giftShop: ReturnType<typeof createCornerGiftShop>
+  private readonly posterHover?: PaperPosterHover
+  private manholeCover?: ReturnType<typeof createManholeCover>
+  private lastPointer?: PointerEvent
+  private focus?: FocusTarget
+  private readonly overview = {
+    center: CAMERA_TARGET, distance: CAMERA_POSITION.distanceTo(CAMERA_TARGET), fov: CAMERA_FOV, near: .1,
+    rotation: new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().lookAt(CAMERA_POSITION, CAMERA_TARGET, new THREE.Vector3(0, 1, 0))),
+  }
+  private viewCenter = CAMERA_TARGET.clone()
+  private daylightExposure = 1.42
+  private transition?: { start: number; from: CameraView; fromExposure: number }
+  private previewOpen = false
+  private targetPointer = new THREE.Vector2()
+  private smoothedPointer = new THREE.Vector2()
+  private pointerNdc = new THREE.Vector2()
+  private pointerRaycaster = new THREE.Raycaster()
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0))
+  private groundCursor = new THREE.Vector3()
+  private sunPosition = new THREE.Vector3()
   readonly ready: Promise<void>
+
+  private setPointerNdc(clientX: number, clientY: number) {
+    const bounds = this.stage.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return false
+    this.pointerNdc.set(2 * (clientX - bounds.left) / bounds.width - 1, 1 - 2 * (clientY - bounds.top) / bounds.height)
+    return true
+  }
+
+  private setClickRay(clientX: number, clientY: number) {
+    if (this.disposed || !this.setPointerNdc(clientX, clientY)) return false
+    const { x, y } = this.pointerNdc
+    if (Math.abs(x) > 1 || Math.abs(y) > 1) return false
+    this.pointerRaycaster.setFromCamera(this.pointerNdc, this.camera)
+    return true
+  }
+
+  private truckHit() {
+    return this.pointerRaycaster.intersectObject(this.parkedTruck.hitTarget)[0]
+  }
+
+  private onPointerMove = (event: PointerEvent) => {
+    this.lastPointer = event
+    if (this.previewOpen || this.transition) return
+    if (!this.setPointerNdc(event.clientX, event.clientY)) {
+      this.onPointerLeave()
+      return
+    }
+    const { x, y } = this.pointerNdc
+    if (!this.focus) this.targetPointer.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(-y, -1, 1))
+    if (event.pointerType === 'touch' || event.target !== this.renderer.domElement ||
+      Math.abs(x) > 1 || Math.abs(y) > 1) {
+      this.onPointerLeave()
+      return
+    }
+    this.pointerRaycaster.setFromCamera(this.pointerNdc, this.camera)
+    const subject = this.focus?.subject
+    const overTruck = (!subject || subject === 'truck') && !!this.truckHit()
+    const overPoster = !subject && this.posterHover?.pointAt(this.pointerRaycaster)
+    const overManhole = (!subject || subject === 'manhole') && this.manholeCover?.pointAt(this.pointerRaycaster)
+    this.parkedTruck.setLightsOn(overTruck, overTruck && !subject)
+    const canHoverShop = (!subject || subject === 'storefront') && !(overTruck || overPoster || overManhole)
+    const overShop = canHoverShop && this.giftShop.pointAt(this.pointerRaycaster.ray)
+    if (!canHoverShop) this.giftShop.setHovered(false)
+    const clickable = this.focus ? this.focus.destination && (overTruck || overManhole || overShop === 'storefront') : overTruck || overPoster || overManhole || overShop
+    this.stage.classList.toggle('over-graphic', !!clickable)
+    this.render()
+  }
+  private onPointerLeave = () => {
+    this.parkedTruck.setLightsOn(false)
+    this.giftShop.setHovered(false)
+    this.posterHover?.clear()
+    this.manholeCover?.clear()
+    this.stage.classList.remove('over-graphic')
+    this.render()
+  }
+  private onWindowBlur = () => {
+    this.lastPointer = undefined
+    if (!this.focus && !this.transition) this.targetPointer.set(0, 0)
+    this.onPointerLeave()
+  }
 
   constructor(canvas: HTMLCanvasElement, stage: HTMLElement) {
     this.stage = stage
@@ -253,11 +372,9 @@ export class IntersectionScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.42
-    this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFShadowMap
-    this.scene.background = new THREE.Color('#788d9b')
-    this.scene.fog = new THREE.FogExp2('#788d9b', .0035)
+    this.renderer.toneMappingExposure = this.daylightExposure
+    this.scene.background = new THREE.Color('#aba99c')
+    this.scene.fog = new THREE.FogExp2('#aba99c', .0019)
     this.scene.environment = makeEnvironment(this.renderer)
     this.camera.position.copy(CAMERA_POSITION)
     this.camera.lookAt(CAMERA_TARGET)
@@ -265,85 +382,164 @@ export class IntersectionScene {
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
 
+    this.overviewCamera = this.camera.clone()
     this.addLights()
     this.addRoad()
-    this.addSidewalks()
-    const advertisementReady = this.addAdvertisementBuilding()
+    const logoShape = createLogoShape()
+    this.addSidewalks(logoShape)
+    this.parkedTruck = createParkedTruck()
+    this.parkVehicle(this.parkedTruck.group, TRUCK_PARKING.truckStall, TRUCK_PARKING.truckScale)
+    this.parkedTruck.group.updateWorldMatrix(true, true)
+    const posterLoader = new THREE.TextureLoader()
+    const [wallPoster, tourPoster] = ['no-party-wall-poster-aged.webp', 'asia-tour-wall-poster-aged.webp'].map(file => {
+      const texture = posterLoader.load(`${import.meta.env.BASE_URL}posters/${file}`)
+      texture.colorSpace = THREE.SRGBColorSpace
+      texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+      return texture
+    })
+    const shopSign = posterLoader.load(`${import.meta.env.BASE_URL}textures/caodong-gift-shop.jpg`)
+    const standingSign = posterLoader.load(`${import.meta.env.BASE_URL}textures/caodong-standing-sign.jpg`)
+    const shopGraffiti = posterLoader.load(`${import.meta.env.BASE_URL}textures/caodong-shop-graffiti.png`)
+    const shopPosters = posterLoader.load(`${import.meta.env.BASE_URL}textures/graffiti-wall-posters.webp`)
+    const paperRelief = posterLoader.load(`${import.meta.env.BASE_URL}textures/graffiti-wall-paper-relief.webp`)
+    paperRelief.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+    for (const texture of [shopSign, standingSign, shopGraffiti, shopPosters]) {
+      texture.colorSpace = THREE.SRGBColorSpace
+      texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+    }
+    this.surfaceTextures.push(shopGraffiti)
+    const buildingEdge = SIDEWALK_OUTER_EDGE * INTERSECTION_SCALE
+    this.giftShop = createCornerGiftShop(buildingEdge, shopSign, standingSign, this.parkedTruck.group.scale.x,
+      shopGraffiti, { print: shopPosters, relief: paperRelief })
+    this.scene.add(this.giftShop)
+    const outerBuildings = createOuterBuildings(
+      buildingEdge, buildingEdge + BUILDING_BLOCK_DEPTH, wallPoster, tourPoster, this.parkedTruck.group.scale.x,
+    )
+    this.posterHover = outerBuildings.posterHover
+    this.scene.add(outerBuildings)
+    this.logo = this.createLogo(logoShape)
+    this.logoRestY = this.logo.position.y
+    this.logoShadow = new ProjectedLogoShadow(logoShape, this.logo)
+    this.logoShadow.receiveOn(this.scene)
+    this.scene.add(this.logo)
     this.addSignals()
     const paintRoom = new RoomEnvironment()
     const paintPmrem = new THREE.PMREMGenerator(this.renderer)
     const paintEnvironment = paintPmrem.fromScene(paintRoom, .08).texture
     paintRoom.dispose()
     paintPmrem.dispose()
-    this.cars = new CarEnsemble(this.camera, paintEnvironment, INTERSECTION_SCALE)
+    const parkedCar = createParkedSedan(paintEnvironment)
+    this.parkVehicle(parkedCar, TRUCK_PARKING.sedanStall, 1.3)
+    this.logoShadow.receiveOn(parkedCar)
+    this.cars = new CarEnsemble(this.overviewCamera, paintEnvironment, INTERSECTION_SCALE)
+    this.logoShadow.receiveOn(this.cars.group)
     this.scene.add(this.cars.group)
-    this.addLogo()
-    this.ready = Promise.all([this.loadSurfaceAssets(), this.loadPedestrians(), advertisementReady]).then(() => {})
+    this.applyDaylight(0)
+    window.addEventListener('pointermove', this.onPointerMove, { passive: true })
+    window.addEventListener('blur', this.onWindowBlur)
+    stage.addEventListener('pointerleave', this.onPointerLeave)
+    this.ready = Promise.all([this.loadSurfaceAssets(), this.loadPedestrians()]).then(() => {})
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(stage)
     this.resize()
     this.render()
   }
 
-  private async addAdvertisementBuilding() {
-    const width = 24, height = 30, depth = 26
-    const innerBlockEdge = SIDEWALK_OUTER_CORNER * INTERSECTION_SCALE
-    const building = new THREE.Group()
-    building.name = 'advertisement-corner-building'
-    // The whole footprint and entrance canopy sit beyond the brick sidewalk's inner edge.
-    building.position.set(innerBlockEdge + width / 2 + 2.3, 0, -innerBlockEdge - depth / 2 - 1)
-    this.scene.add(building)
-
-    const concrete = new THREE.MeshStandardMaterial({ color: '#777e83', roughness: .94 })
-    const trim = new THREE.MeshStandardMaterial({ color: '#555d63', roughness: .82 })
-    const glass = new THREE.MeshStandardMaterial({ color: '#2b3b45', metalness: .34, roughness: .3 })
-    const litGlass = new THREE.MeshStandardMaterial({ color: '#9b9e99', emissive: '#d3cbb1', emissiveIntensity: .26, roughness: .48 })
-    const part = (size: [number, number, number], position: [number, number, number], material: THREE.Material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material)
-      mesh.position.set(...position)
-      mesh.castShadow = true
-      mesh.receiveShadow = true
-      building.add(mesh)
-      return mesh
+  private targetAtRay(): FocusTarget | undefined {
+    if (this.truckHit()) return { subject: 'truck', frame: this.parkedTruck.frame(), destination: 'music' }
+    if (this.manholeCover?.hitsLid(this.pointerRaycaster.ray)) {
+      return { subject: 'manhole', frame: this.manholeCover.frame(), destination: 'social' }
     }
+    const poster = this.posterHover?.frameAt(this.pointerRaycaster)
+    if (poster) return { subject: 'posters', frame: poster }
+    const shop = this.giftShop.graphicAt(this.pointerRaycaster.ray)
+    if (shop) return { subject: shop, frame: this.giftShop.frameFor(shop), destination: shop === 'storefront' ? 'shopProduct' : undefined }
+  }
 
-    part([width, height, depth], [0, height / 2, 0], concrete).name = 'advertisement-building-body'
-    part([width + .4, .25, depth + .4], [0, height + .125, 0], trim).name = 'advertisement-building-roof'
-    for (let y = 4; y < height - .5; y += 3.6) part([.15, .15, depth], [-width / 2 - .075, y, 0], trim)
-    for (let y = 5.8; y + 1.325 < height - .35; y += 3.6) {
-      for (const [index, z] of [-10, -6, -2, 2, 6, 10].entries()) {
-        part([.12, 2.65, 3.25], [-width / 2 - .065, y, z], trim)
-        const pane = new THREE.Mesh(new THREE.PlaneGeometry(2.95, 2.35), (index + Math.round(y)) % 7 === 0 ? litGlass : glass)
-        pane.rotation.y = -Math.PI / 2
-        pane.position.set(-width / 2 - .135, y, z)
-        building.add(pane)
+  private hitsDestination() {
+    if (this.focus?.destination === 'music') return !!this.truckHit()
+    if (this.focus?.destination === 'social') return !!this.manholeCover?.hitsLid(this.pointerRaycaster.ray)
+    if (this.focus?.destination === 'shopProduct') return this.giftShop.graphicAt(this.pointerRaycaster.ray) === 'storefront'
+    return false
+  }
+
+  clickGraphic(clientX: number, clientY: number) {
+    if (this.previewOpen || this.transition || !this.setClickRay(clientX, clientY)) return
+    if (this.focus) return this.hitsDestination() ? this.focus.destination : undefined
+    const target = this.targetAtRay()
+    if (!target) return
+    this.focus = target
+    this.logoShadow.hide()
+    this.startCameraMove()
+    return 'focused'
+  }
+
+  leaveFocus() {
+    if (!this.focus) return
+    this.focus = undefined
+    this.startCameraMove()
+  }
+
+  private startCameraMove() {
+    const subject = this.focus?.subject
+    this.posterHover?.restore()
+    this.manholeCover?.setGlowEnabled(!subject)
+    this.giftShop.setFocused(subject === 'storefront')
+    this.onPointerLeave()
+    this.transition = { start: performance.now(), fromExposure: this.renderer.toneMappingExposure, from: {
+      center: this.viewCenter.clone(), rotation: this.camera.quaternion.clone(),
+      distance: this.camera.position.distanceTo(this.viewCenter), fov: this.camera.fov, near: this.camera.near,
+    } }
+    this.updateCrop()
+    this.updateCamera(performance.now())
+  }
+
+  private updateCrop() {
+    const frame = this.focus?.frame
+    const aspect = this.camera.aspect
+    const cropAspect = frame?.cropToBounds ? frame.width / frame.height : aspect
+    const x = this.focus?.subject === 'storefront' ? 0 : 50 * Math.max(0, 1 - cropAspect / aspect)
+    const y = 50 * Math.max(0, 1 - aspect / cropAspect)
+    this.renderer.domElement.style.clipPath = `inset(${y}% ${x}%)`
+  }
+
+  private updateCamera(now: number) {
+    const to = this.focus ? framedView(this.focus.frame, this.camera.aspect) : this.overview
+    const move = this.transition
+    const progress = move && !this.reducedMotion.matches
+      ? THREE.MathUtils.clamp((now - move.start) / 850, 0, 1) : 1
+    const t = THREE.MathUtils.smootherstep(progress, 0, 1)
+    const exposure = this.daylightExposure * (this.focus?.subject === 'truck' ? 1.12 : 1)
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(move?.fromExposure ?? exposure, exposure, t)
+    const from = move?.from ?? to
+    this.viewCenter.lerpVectors(from.center, to.center, t)
+    this.camera.quaternion.slerpQuaternions(from.rotation, to.rotation, t)
+    const distance = from.distance * (to.distance / from.distance) ** t
+    this.camera.position.set(0, 0, distance).applyQuaternion(this.camera.quaternion).add(this.viewCenter)
+    this.camera.near = THREE.MathUtils.lerp(from.near, to.near, t)
+    this.camera.fov = THREE.MathUtils.lerp(from.fov, to.fov, t)
+    this.camera.updateProjectionMatrix()
+    this.camera.updateMatrixWorld()
+    if (move && progress === 1) {
+      this.transition = undefined
+      const pointer = this.lastPointer
+      if (pointer && document.elementFromPoint(pointer.clientX, pointer.clientY) === this.renderer.domElement) {
+        this.onPointerMove(pointer)
       }
     }
-    part([.14, 3.45, 2.9], [-width / 2 - .08, 1.75, 6.4], trim)
-    const entrance = new THREE.Mesh(new THREE.PlaneGeometry(2.55, 3.15), glass)
-    entrance.rotation.y = -Math.PI / 2
-    entrance.position.set(-width / 2 - .16, 1.75, 6.4)
-    building.add(entrance)
-    part([1.2, .16, 3.5], [-width / 2 - .7, 3.7, 6.4], trim)
-    for (const z of [-depth / 2 - .14, depth / 2 + .14]) part([width + .35, .52, .28], [0, height + .52, z], concrete)
-    part([.28, .52, depth + .35], [width / 2 + .14, height + .52, 0], concrete)
-    for (const x of [-3, 3]) part([2.3, 1.05, 2.8], [x, height + .8, -3], trim)
+  }
 
-    const print = new THREE.Mesh(
-      new THREE.PlaneGeometry(width, height),
-      new THREE.MeshBasicMaterial({ toneMapped: false }),
-    )
-    print.name = 'advertisement-full-facade-print'
-    print.position.set(0, height / 2, depth / 2 + .015)
-    building.add(print)
+  setPreviewOpen(open: boolean) {
+    this.previewOpen = open
+    if (open) this.onPointerLeave()
+  }
 
-    const texture = await new THREE.TextureLoader().loadAsync(ADVERTISEMENT_POSTER_URL)
-    if (this.disposed) { texture.dispose(); return }
-    texture.colorSpace = THREE.SRGBColorSpace
-    texture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
-    print.material.map = texture
-    print.material.needsUpdate = true
-    this.render()
+  private parkVehicle(vehicle: THREE.Group, stall: number, scale = 1) {
+    const stallCenter = (PARKING_BOUNDARIES[stall] + PARKING_BOUNDARIES[stall + 1]) / 2
+    vehicle.scale.setScalar(INTERSECTION_SCALE * scale)
+    vehicle.position.set(stallCenter * INTERSECTION_SCALE, 0, PARKING_CENTER_Z * INTERSECTION_SCALE)
+    vehicle.rotation.y = -Math.PI / 2
+    this.scene.add(vehicle)
   }
 
   private async loadSurfaceAssets() {
@@ -366,10 +562,11 @@ export class IntersectionScene {
     road.material.map = color
     road.material.bumpMap = null
     road.material.normalMap = normal
-    road.material.normalScale.set(.5, .5)
+    road.material.normalScale.set(.32, .32)
     road.material.roughnessMap = roughness
-    road.material.roughness = .73
-    road.material.color.set('#a3a7a4')
+    road.material.roughness = .98
+    // Balance the red aggregate in the photographed asphalt to a weathered grey-brown.
+    road.material.color.set('#daf4ed')
     road.material.needsUpdate = true
     environment.mapping = THREE.EquirectangularReflectionMapping
     // Retain the photographed HDR luminance while giving chrome neutral silver reflections.
@@ -399,20 +596,43 @@ export class IntersectionScene {
   }
 
   private addLights() {
-    this.scene.add(new THREE.HemisphereLight('#e9f2ff', '#8b8072', 1.5))
-    const sun = new THREE.DirectionalLight('#ffe0ad', 2.8)
-    sun.position.set(-26, 44, 18)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
-    sun.shadow.camera.left = sun.shadow.camera.bottom = -34
-    sun.shadow.camera.right = sun.shadow.camera.top = 34
-    sun.shadow.camera.near = 1; sun.shadow.camera.far = 90
-    sun.shadow.bias = -.00025
-    sun.shadow.normalBias = .025
-    this.scene.add(sun)
-    const rim = new THREE.DirectionalLight('#bfd2dd', .75)
-    rim.position.set(7, 13, -17)
-    this.scene.add(rim)
+    this.skyLight = new THREE.HemisphereLight('#e9f2ff', '#8b8072', 1.1)
+    this.scene.add(this.skyLight)
+    this.sunLight = new THREE.DirectionalLight('#ffe0ad', 3.1)
+    this.sunLight.target.position.set(0, 0, 0)
+    this.scene.add(this.sunLight.target, this.sunLight)
+    this.rimLight = new THREE.DirectionalLight('#bfd2dd', .45)
+    this.rimLight.position.set(7, 13, -17)
+    this.scene.add(this.rimLight)
+  }
+
+  private applyDaylight(deltaSeconds: number) {
+    if (!this.previewOpen) {
+      const blend = deltaSeconds === 0 ? 1 : 1 - Math.exp(-deltaSeconds * 4.5)
+      this.smoothedPointer.lerp(this.targetPointer, blend)
+    }
+    const lighting = sampleDaylight(this.smoothedPointer.x, this.smoothedPointer.y)
+
+    // Keep the original daylight controls while the viewing camera moves in close.
+    this.pointerNdc.set(this.targetPointer.x, -this.targetPointer.y)
+    this.pointerRaycaster.setFromCamera(this.pointerNdc, this.overviewCamera)
+    if (!this.pointerRaycaster.ray.intersectPlane(this.groundPlane, this.groundCursor)) this.groundCursor.set(0, 0, 0)
+    placeSunForShadowTip(this.logoShadow.apex, this.groundCursor, this.sunPosition)
+    this.sunLight.position.copy(this.sunPosition)
+    this.sunLight.color.copy(lighting.sun)
+    this.sunLight.intensity = lighting.sunIntensity
+    this.skyLight.color.copy(lighting.sky)
+    this.skyLight.groundColor.copy(lighting.ground)
+    this.skyLight.intensity = lighting.skyIntensity
+    this.rimLight.color.copy(lighting.rim)
+    this.rimLight.intensity = lighting.rimIntensity
+    const background = this.scene.background as THREE.Color
+    background.copy(lighting.background)
+    if (this.scene.fog) this.scene.fog.color.copy(lighting.background)
+    this.scene.environmentIntensity = lighting.environmentIntensity
+    this.daylightExposure = lighting.exposure
+    this.renderer.toneMappingExposure = this.daylightExposure
+    this.logoShadow.update(this.sunPosition, this.groundCursor, lighting.shadowOpacity, lighting.penumbra)
   }
 
   private addRoad() {
@@ -431,14 +651,14 @@ export class IntersectionScene {
     road.receiveShadow = true
     this.scene.add(road)
 
-    // Four roadside crossings frame the center; diagonal crossings leave the logo clear.
     const paintMask = makePaintMask()
     const paintDepth = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }
-    const white = new THREE.MeshStandardMaterial({ color: '#ffffff', alphaMap: paintMask, roughness: .9, transparent: true, opacity: .95, depthWrite: false, ...paintDepth })
+    const white = new THREE.MeshStandardMaterial({ color: '#ebe7d9', alphaMap: paintMask, roughness: .9, transparent: true, opacity: .95, depthWrite: false, ...paintDepth })
     for (const side of [-1, 1]) {
+      const axis = side * CROSSWALK_CENTER_DISTANCE
       for (let i = -9; i <= 9; i++) {
-        this.mark(.72, 10, i * 1.2, side * 17, white)
-        this.mark(10, .72, side * 17, i * 1.2, white)
+        this.mark(.72, CROSSWALK_DEPTH, i * 1.2, axis, white)
+        this.mark(CROSSWALK_DEPTH, .72, axis, i * 1.2, white)
       }
       this.mark(10.7, .28, side * 5.75, side * 24.2, white)
       this.mark(.28, 10.7, side * 24.2, -side * 5.75, white)
@@ -453,33 +673,62 @@ export class IntersectionScene {
         }
       }
     }
+    const diagonalWidth = 6.2
+    const stripeSpacing = 1.2
+    const stripeDepth = .7
+    // The innermost stripe ends where it meets the perpendicular crossing at both corners.
+    const meetingDistance = diagonalWidth / 2
+    const firstStripe = Math.ceil(meetingDistance / stripeSpacing)
     for (const angle of [Math.PI / 4, -Math.PI / 4]) {
       for (let step = -10; step <= 10; step++) {
-        if (Math.abs(step) < 5) continue
-        const distance = step * 1.2
-        this.mark(6.2, .7, Math.sin(angle) * distance, Math.cos(angle) * distance, white, .014, angle)
+        const stripe = Math.abs(step)
+        if (stripe < firstStripe) continue
+        const outerEdge = stripe * stripeSpacing + stripeDepth / 2
+        const innerEdge = stripe === firstStripe ? meetingDistance : outerEdge - stripeDepth
+        const distance = Math.sign(step) * (innerEdge + outerEdge) / 2
+        this.mark(diagonalWidth, outerEdge - innerEdge, Math.sin(angle) * distance, Math.cos(angle) * distance, white, .014, angle)
       }
+    }
+
+    const { firstBoundary, roadLine, curbLine } = TRUCK_PARKING
+    const lineWidth = .115
+    const length = TRUCK_PARKING_END - firstBoundary + lineWidth
+    const center = (firstBoundary + TRUCK_PARKING_END) / 2
+    this.mark(length, lineWidth, center, -roadLine, white)
+    this.mark(length, lineWidth, center, -curbLine, white)
+    for (const boundary of PARKING_BOUNDARIES) {
+      this.mark(lineWidth, curbLine - roadLine - lineWidth, boundary, PARKING_CENTER_Z, white)
     }
   }
 
-  private addSidewalks() {
+  private addSidewalks(logoShape: THREE.Shape) {
     const bricks = makeBrickSidewalkTexture()
     this.surfaceTextures.push(bricks)
     const paving = new THREE.MeshStandardMaterial({ map: bricks, roughness: .95, metalness: 0, side: THREE.DoubleSide })
-    const curb = new THREE.MeshStandardMaterial({ color: '#8a8277', roughness: .9 })
-    const sidewalk = new THREE.Shape()
-    const outer = GROUND_SIZE / (2 * INTERSECTION_SCALE), back = SIDEWALK_OUTER_CORNER, edge = 11.5, corner = SIDEWALK_CORNER
-    sidewalk.moveTo(edge, outer)
-    sidewalk.lineTo(back, outer)
-    sidewalk.lineTo(back, back)
-    sidewalk.lineTo(outer, back)
-    sidewalk.lineTo(outer, edge)
-    sidewalk.lineTo(corner, edge)
-    sidewalk.absarc(corner, corner, SIDEWALK_CURB_RADIUS, -Math.PI / 2, -Math.PI, true)
-    sidewalk.lineTo(edge, outer)
-    const geometry = new THREE.ShapeGeometry(sidewalk, 24)
-    geometry.rotateX(-Math.PI / 2)
-    geometry.rotateY(-Math.PI / 2)
+    const curb = new THREE.MeshStandardMaterial({ color: '#8e897d', roughness: .9 })
+    const outer = GROUND_SIZE / (2 * INTERSECTION_SCALE), back = SIDEWALK_OUTER_EDGE, edge = ROAD_HALF, corner = SIDEWALK_CORNER
+    const parkingCurb = [
+      new THREE.Vector2(edge, TRUCK_PARKING_END + TRUCK_PARKING.taper),
+      new THREE.Vector2(TRUCK_PARKING.sidewalkEdge, TRUCK_PARKING_END),
+      new THREE.Vector2(TRUCK_PARKING.sidewalkEdge, TRUCK_PARKING.firstBoundary),
+      new THREE.Vector2(edge, TRUCK_PARKING.firstBoundary - TRUCK_PARKING.taper),
+    ]
+    function pavingGeometry(bay: readonly THREE.Vector2[]) {
+      const sidewalk = new THREE.Shape()
+      sidewalk.moveTo(edge, outer)
+      sidewalk.lineTo(back, outer)
+      sidewalk.lineTo(back, back)
+      sidewalk.lineTo(outer, back)
+      sidewalk.lineTo(outer, edge)
+      // Shape coordinates map to local z and x when the paving lies flat.
+      for (const point of bay) sidewalk.lineTo(point.y, point.x)
+      sidewalk.lineTo(corner, edge)
+      sidewalk.absarc(corner, corner, SIDEWALK_CURB_RADIUS, -Math.PI / 2, -Math.PI, true)
+      sidewalk.closePath()
+      return new THREE.ShapeGeometry(sidewalk, 24).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2)
+    }
+    const geometry = pavingGeometry([])
+    const parkingGeometry = pavingGeometry(parkingCurb)
 
     const curbPoints: THREE.Vector2[] = [new THREE.Vector2(edge, outer), new THREE.Vector2(edge, corner)]
     for (let step = 1; step <= 12; step++) {
@@ -495,15 +744,25 @@ export class IntersectionScene {
       quadrant.scale.setScalar(INTERSECTION_SCALE)
       this.scene.add(quadrant)
 
-      const surface = new THREE.Mesh(geometry, paving)
+      const hasTruckBay = index === 1
+      const surface = new THREE.Mesh(hasTruckBay ? parkingGeometry : geometry, paving)
       surface.position.y = .014
       surface.receiveShadow = true
       quadrant.add(surface)
 
-      for (let i = 1; i < curbPoints.length; i++) {
-        const from = curbPoints[i - 1], to = curbPoints[i]
-        const rim = new THREE.Mesh(new THREE.BoxGeometry(.12, .035, from.distanceTo(to) + .015), curb)
-        rim.position.set((from.x + to.x) / 2, .019, (from.y + to.y) / 2)
+      if (index === 0) {
+        this.manholeCover = createManholeCover(logoShape, rng(20381), TRUCK_PARKING.truckScale)
+        const { group: cover } = this.manholeCover
+        cover.position.set(edge + 2.6, surface.position.y, CROSSWALK_CENTER_DISTANCE)
+        cover.rotation.y = Math.atan2(CAMERA_POSITION.x, CAMERA_POSITION.z) - quadrant.rotation.y
+        quadrant.add(cover)
+      }
+
+      const points = hasTruckBay ? [curbPoints[0], ...parkingCurb, ...curbPoints.slice(1)] : curbPoints
+      for (let i = 1; i < points.length; i++) {
+        const from = points[i - 1], to = points[i]
+        const rim = new THREE.Mesh(new THREE.BoxGeometry(.12, SIDEWALK_CURB_HEIGHT, from.distanceTo(to) + .015), curb)
+        rim.position.set((from.x + to.x) / 2, SIDEWALK_CURB_Y, (from.y + to.y) / 2)
         rim.rotation.y = Math.atan2(to.x - from.x, to.y - from.y)
         rim.receiveShadow = true
         quadrant.add(rim)
@@ -630,8 +889,9 @@ export class IntersectionScene {
     for (const signal of this.trafficSignals) {
       const green = state.vehicleGreenAxis === signal.axis
       const amber = state.vehicleGreenAxis === null && state.phaseSeconds < 29 && clearingAxis === signal.axis
-      signal.red.color.set(green || amber ? '#461b19' : '#f14a37')
-      signal.red.emissiveIntensity = green || amber ? 0 : 2.3
+      const red = !green && !amber
+      signal.red.color.set(red ? '#f14a37' : '#461b19')
+      signal.red.emissiveIntensity = red ? 2.3 : 0
       signal.amber.color.set(amber ? '#ffd064' : '#4a3214')
       signal.amber.emissiveIntensity = amber ? 2.2 : 0
       signal.green.color.set(green ? '#62ed91' : '#173b29')
@@ -648,41 +908,21 @@ export class IntersectionScene {
     }
   }
 
-  private addLogo() {
-    const shape = new THREE.Shape()
-    pathFromPoints(contours.outer as Point[], shape)
-    for (const holePoints of contours.holes) {
-      const hole = new THREE.Path()
-      pathFromPoints(holePoints as Point[], hole)
-      shape.holes.push(hole)
-    }
+  private createLogo(shape: THREE.Shape) {
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: .022, steps: 1, bevelEnabled: true, bevelThickness: .0022, bevelSize: .0025, bevelSegments: 3, curveSegments: 1 })
     geometry.translate(0, 0, -.011)
     const smoothGeometry = toCreasedNormals(geometry, Math.PI / 3)
     const textures = makeMetalTextures()
-    const material = new THREE.MeshPhysicalMaterial({ color: '#eef2f5', map: textures.map, roughness: .37, roughnessMap: textures.roughnessMap, bumpMap: textures.roughnessMap, bumpScale: .006, metalness: .96, clearcoat: .18, clearcoatRoughness: .15, envMapIntensity: 2.6 })
+    const material = new THREE.MeshPhysicalMaterial({ color: '#eef2f5', map: textures.map, roughness: .42, roughnessMap: textures.roughnessMap, bumpMap: textures.roughnessMap, bumpScale: .006, metalness: .96, clearcoat: .18, clearcoatRoughness: .15, envMapIntensity: 2.05 })
     const logo = new THREE.Mesh(smoothGeometry, material)
     logo.name = 'logo'
     logo.scale.setScalar(LOGO_HEIGHT)
     logo.rotation.y = Math.atan2(this.camera.position.x, this.camera.position.z) - .18
-    logo.position.y = .0025 * LOGO_HEIGHT + .01
+    smoothGeometry.computeBoundingBox()
+    logo.position.y = LOGO_GROUND_CLEARANCE - smoothGeometry.boundingBox!.min.y * logo.scale.y
     logo.castShadow = true
     logo.receiveShadow = true
-    this.scene.add(logo)
-
-    // Both lower legs are supported where the extruded metal meets the asphalt.
-    const foot = new THREE.MeshStandardMaterial({ color: '#161b20', metalness: .86, roughness: .36 })
-    for (const side of [-1, 1]) {
-      const low = contours.outer.filter(([x]) => Math.sign(x) === side).reduce((a, b) => a[1] < b[1] ? a : b)
-      const height = low[1] * LOGO_HEIGHT + .01
-      const base = new THREE.Mesh(new THREE.BoxGeometry(.36, height, .3), foot)
-      const point = new THREE.Vector3(low[0] * LOGO_HEIGHT, height / 2, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), logo.rotation.y)
-      base.rotation.y = logo.rotation.y
-      base.position.copy(point)
-      base.castShadow = true
-      base.receiveShadow = true
-      this.scene.add(base)
-    }
+    return logo
   }
 
   private mark(w: number, d: number, x: number, z: number, material: THREE.Material, y = .012, angle = 0) {
@@ -698,34 +938,52 @@ export class IntersectionScene {
     if (!width || !height) return
     this.renderer.setSize(width, height, false)
     this.camera.aspect = width / height
-    this.camera.fov = CAMERA_FOV
-    this.camera.position.copy(CAMERA_POSITION)
-    this.camera.lookAt(CAMERA_TARGET)
-    this.camera.updateProjectionMatrix()
-    this.camera.updateMatrixWorld()
+    this.overviewCamera.aspect = this.camera.aspect
+    this.overviewCamera.updateProjectionMatrix()
+    this.updateCrop()
+    this.updateCamera(performance.now())
     this.render()
   }
 
   private render = () => {
     if (this.pedestrians) return
     cancelAnimationFrame(this.frame)
-    this.frame = requestAnimationFrame(() => this.renderer.render(this.scene, this.camera))
+    this.frame = requestAnimationFrame(() => this.renderFrame())
+  }
+
+  private renderFrame() {
+    this.parkedTruck.outline.update(this.renderer, this.camera)
+    this.renderer.render(this.scene, this.camera)
   }
 
   private startAnimation() {
     cancelAnimationFrame(this.frame)
     let previous = performance.now()
-    const cycleStart = previous
+    let seconds = 0
     const tick = (now: number) => {
       if (this.disposed) return
-      const seconds = (now - cycleStart) / 1000
+      const elapsed = (now - previous) / 1000
+      if (this.transition) this.updateCamera(now)
+      const overviewActive = !this.focus && !this.transition
+      if (this.pedestrians) this.pedestrians.group.visible = overviewActive
+      seconds += elapsed
+      const lift = this.reducedMotion.matches ? 0 : LOGO_FLOAT_AMPLITUDE * Math.sin(2 * Math.PI * seconds / LOGO_FLOAT_PERIOD)
+      this.logo.position.y = this.logoRestY + lift
       const trafficSeconds = seconds + SCENE_TRAFFIC_OFFSET_SECONDS
+      const delta = Math.min(elapsed, .05)
       this.updateTrafficSignals(trafficSeconds)
       this.updatePedestrianSignals(trafficSeconds)
-      this.cars.update(Math.min((now - previous) / 1000, .05), trafficSeconds)
-      this.pedestrians?.update(Math.min((now - previous) / 1000, .05), trafficSeconds)
+      if (overviewActive) {
+        this.logoShadow.syncPose(this.logo)
+        this.applyDaylight(delta)
+      }
+      this.cars.update(delta, trafficSeconds)
+      this.pedestrians?.update(delta, trafficSeconds)
+      this.posterHover?.update(seconds, elapsed)
+      this.manholeCover?.update(elapsed)
+      this.giftShop.updateBeadCurtain(seconds, delta)
       previous = now
-      this.renderer.render(this.scene, this.camera)
+      this.renderFrame()
       this.frame = requestAnimationFrame(tick)
     }
     this.frame = requestAnimationFrame(tick)
@@ -733,8 +991,12 @@ export class IntersectionScene {
 
   dispose() {
     this.disposed = true
+    window.removeEventListener('pointermove', this.onPointerMove)
+    window.removeEventListener('blur', this.onWindowBlur)
+    this.stage.removeEventListener('pointerleave', this.onPointerLeave)
     cancelAnimationFrame(this.frame)
     this.resizeObserver.disconnect()
+    this.parkedTruck.outline.dispose()
     this.scene.traverse(object => {
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose()
@@ -747,6 +1009,7 @@ export class IntersectionScene {
     })
     this.scene.environment?.dispose()
     this.surfaceTextures.forEach(texture => texture.dispose())
+    this.logoShadow.dispose()
     this.renderer.dispose()
   }
 }

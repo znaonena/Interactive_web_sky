@@ -1,3 +1,4 @@
+import { createVehicleContactShadow } from './vehicle-contact-shadow.ts'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { advanceVehicleLane, routePosition, VEHICLE_ROUTE_END, VEHICLE_STOP, type VehicleMotion } from './vehicle-motion.ts'
@@ -8,7 +9,7 @@ type Car = VehicleMotion & { mesh: THREE.Group; wheels: THREE.Mesh[]; lane: Lane
 type Lane = { axis: CrossingAxis; sign: 1 | -1; offset: number; cars: Car[] }
 type ExitingCar = { mesh: THREE.Group; lane: Lane; distance: number; speed: number; wheels: THREE.Mesh[] }
 
-const PAINT_COLORS = ['#77848a', '#171d22', '#243e68', '#56616b'] as const
+const PAINT_COLORS = ['#b0aea1', '#292d2c', '#bb8736', '#485f61', '#ddd9cb', '#73473d'] as const
 const STYLES: Style[] = ['sedan', 'suv', 'sedan', 'jeep', 'suv', 'sedan', 'jeep', 'sedan']
 const DRIVING_PROFILES = [
   { speed: 5.4, acceleration: 2.1 },
@@ -115,8 +116,8 @@ function makeCar(style: Style, paint: string, serial: number, flakes: THREE.Text
     roughnessMap: flakes,
     bumpMap: flakes,
     bumpScale: .0025,
-    clearcoat: .88,
-    clearcoatRoughness: .17,
+    clearcoat: .70,
+    clearcoatRoughness: .24,
     envMapIntensity: .62,
     ...(paintEnvironment ? { envMap: paintEnvironment } : {}),
   })
@@ -214,9 +215,16 @@ function makeCar(style: Style, paint: string, serial: number, flakes: THREE.Text
     text.name = 'green-license-plate'
     root.add(text)
   }
+  root.add(createVehicleContactShadow(width + .85, length + .8))
   root.userData.vehicleStyle = style
   root.userData.paint = paint
   return { root, wheels }
+}
+
+export function createParkedSedan(paintEnvironment: THREE.Texture) {
+  const { root } = makeCar('sedan', '#2464aa', 84, metallicFlakeTexture(), paintEnvironment)
+  root.name = 'parked-blue-car'
+  return root
 }
 
 export class CarEnsemble {

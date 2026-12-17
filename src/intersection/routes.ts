@@ -1,11 +1,13 @@
 import * as THREE from 'three'
 import { crossingPose } from './crossing.ts'
 import type { CrossingRoute } from './crossing.ts'
+import { TRUCK_PARKING, TRUCK_PARKING_END } from './truck-parking.ts'
 
 export type Point = [number, number]
 export type SidewalkRoute = { surface: 'sidewalk'; points: Point[]; speed: number }
 
-const CORNER = 20
+export const SIDEWALK_OUTER_EDGE = 18.5
+const CORNER = SIDEWALK_OUTER_EDGE - 1.5
 const SIDEWALK_LANE = 15.5
 const OFFSCREEN_X = { positive: 55, negative: -80 }
 const OFFSCREEN_Z = { positive: 55, negative: -90 }
@@ -15,15 +17,23 @@ export function offscreenCoordinate(axis: 'x' | 'z', sign: number) {
   return sign > 0 ? ends.positive : ends.negative
 }
 
+function sidewalkEndAlongX(lane: number, xSide: number, zSide: number): Point {
+  if (xSide > 0 && zSide < 0) {
+    return [TRUCK_PARKING_END + 12, -Math.max(lane, (TRUCK_PARKING.sidewalkEdge + SIDEWALK_OUTER_EDGE) / 2)]
+  }
+  return [offscreenCoordinate('x', xSide), zSide * lane]
+}
+
 export function sidewalkRoute(start: Point, speed: number): SidewalkRoute {
   const sx = Math.sign(start[0]) || 1
   const sz = Math.sign(start[1]) || 1
   const lane = THREE.MathUtils.clamp(Math.min(Math.abs(start[0]), Math.abs(start[1])), 14.5, 16.5)
+  const eastWestEnd = sidewalkEndAlongX(lane, sx, sz)
   return {
     surface: 'sidewalk', speed,
     points: [
-      [offscreenCoordinate('x', sx), sz * lane],
-      [sx * CORNER, sz * lane],
+      eastWestEnd,
+      [sx * CORNER, eastWestEnd[1]],
       [sx * CORNER, sz * CORNER],
       [sx * lane, sz * CORNER],
       [sx * lane, offscreenCoordinate('z', sz)],
@@ -78,12 +88,12 @@ export function crossingExcursion(route: CrossingRoute, atEnd: boolean) {
   const endpoint = atEnd ? route.to : route.from
   const outward = Math.sign(horizontal ? endpoint[0] : endpoint[1]) || 1
   const side = Math.sign(horizontal ? endpoint[1] : endpoint[0]) || 1
-  const corner: Point = horizontal
-    ? [outward * 22, side * SIDEWALK_LANE]
-    : [side * SIDEWALK_LANE, outward * 22]
   const far: Point = horizontal
-    ? [offscreenCoordinate('x', outward), side * SIDEWALK_LANE]
+    ? sidewalkEndAlongX(SIDEWALK_LANE, outward, side)
     : [side * SIDEWALK_LANE, offscreenCoordinate('z', outward)]
+  const corner: Point = horizontal
+    ? [outward * 22, far[1]]
+    : [side * SIDEWALK_LANE, outward * 22]
   return {
     outbound: [[arrival.x, arrival.z], corner, far] as Point[],
     inbound: [far, corner, [departure.x, departure.z]] as Point[],

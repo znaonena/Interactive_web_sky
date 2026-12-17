@@ -6,17 +6,19 @@ import { canStartCrossing, signalState } from './traffic.ts'
 import type { CrossingAxis } from './traffic.ts'
 import { crossingPose } from './crossing.ts'
 import type { CrossingRoute } from './crossing.ts'
-import { closestPathDistance, crossingExcursion, pathLength, pathPose, sidewalkRoute } from './routes.ts'
+import { SIDEWALK_OUTER_EDGE, closestPathDistance, crossingExcursion, pathLength, pathPose, sidewalkRoute } from './routes.ts'
 import type { Point, SidewalkRoute } from './routes.ts'
+import { pedestrianLightMaterial, prepareLightCoordinates } from './pedestrian-lights.ts'
 import { attachProceduralGait } from './procedural-gait.ts'
 import type { ProceduralGait } from './procedural-gait.ts'
+import { advanceWalkingGesture, createWalkingGesture, solveArmReach } from './walking-gestures.ts'
+import type { WalkingGesture } from './walking-gestures.ts'
 
 type TimeSlot = '07:00' | '12:00' | '14:00' | '18:00' | '20:00'
-type Motion = 'idle' | 'walk' | 'phone' | 'skate'
-type WaitingBehavior = 'phone' | 'hair'
+type Motion = 'idle' | 'walk' | 'phone'
+type WaitingBehavior = 'phone' | 'forward' | 'look-around'
 type CrosswalkRoute = CrossingRoute & { speed: number; surface: 'crosswalk' }
 type Route = CrosswalkRoute | SidewalkRoute
-type DogSpec = { offset: [number, number] }
 type PersonSpec = {
   id: string
   model: string
@@ -24,14 +26,12 @@ type PersonSpec = {
   position: [number, number, number]
   heading: number
   motion: Motion
-  outfit: string
-  skinTone: string
   waiting?: WaitingBehavior
   timeSlot?: TimeSlot
   route?: Route
   signalDelay?: number
-  dog?: DogSpec
-  skateboard?: boolean
+  backpack?: boolean
+  gestureSide?: 'l' | 'r'
 }
 
 const CHARACTER_SCALE = 2
@@ -46,28 +46,28 @@ export const SHADOW_REFERENCE_PEDESTRIANS = [
 ] as const
 
 const PEOPLE: PersonSpec[] = [
-  { id: 'daniel-0700', model: 'daniel', height: 1.79, position: [-15.2, .34, -15], heading: 2.5, motion: 'walk', outfit: '#666b65', skinTone: '#b98d70', timeSlot: '07:00', route: sidewalkRoute([-15.2, -15], .88) },
-  { id: 'priya-1200', model: 'priya', height: 1.65, position: [15.4, .34, -14.3], heading: -.6, motion: 'walk', outfit: '#767b75', skinTone: '#825b47', timeSlot: '12:00', route: sidewalkRoute([15.4, -14.3], .91) },
-  { id: 'morgan-1400', model: 'morgan', height: 1.68, position: [-15.1, .34, 15.8], heading: 1.1, motion: 'walk', outfit: '#566072', skinTone: '#6d4c3c', timeSlot: '14:00', route: sidewalkRoute([-15.1, 15.8], .86) },
-  { id: 'nora-1800', model: 'nora', height: 1.59, position: [22, .34, -16], heading: -2.2, motion: 'walk', outfit: '#a39682', skinTone: '#dbc2ac', timeSlot: '18:00', route: sidewalkRoute([22, -16], .96) },
-  { id: 'leo-2000', model: 'leo', height: 1.12, position: [-20.3, .34, 16.1], heading: 1.8, motion: 'walk', outfit: '#858783', skinTone: '#c99572', timeSlot: '20:00', route: sidewalkRoute([-20.3, 16.1], .78) },
-  { id: 'jordan-crossing', model: 'jordan', height: 1.85, position: [-12.2, .34, 16.4], heading: Math.PI / 2, motion: 'walk', waiting: 'phone', outfit: '#565f70', skinTone: '#644631', route: { from: [-12.2, 17], to: [12.2, 17], speed: 1.18, surface: 'crosswalk', lane: .6 } },
-  { id: 'harper-crossing', model: 'harper', height: 1.68, position: [-16.4, .34, -12.2], heading: 0, motion: 'walk', waiting: 'hair', outfit: '#88817b', skinTone: '#edcdbb', route: { from: [-17, -12.2], to: [-17, 12.2], speed: 1.05, surface: 'crosswalk', lane: .6 } },
-  { id: 'maya-sidewalk', model: 'maya', height: 1.70, position: [-16.4, .34, 19], heading: 0, motion: 'walk', outfit: '#796d75', skinTone: '#b99477', route: sidewalkRoute([-16.4, 19], .95) },
-  { id: 'sam-dog-walker', model: 'sam', height: 1.77, position: [12.2, .34, -16.25], heading: -Math.PI / 2, motion: 'walk', waiting: 'hair', outfit: '#777a68', skinTone: '#a47a5f', route: { from: [12.2, -17], to: [-12.2, -17], speed: .82, surface: 'crosswalk', lane: .75 }, signalDelay: .4, dog: { offset: [.65, .35] } },
-  { id: 'theo-backpack', model: 'theo', height: 1.57, position: [-16.2, .34, -22], heading: -1.7, motion: 'walk', outfit: '#71716d', skinTone: '#c6aa8b', route: sidewalkRoute([-16.2, -22], .92) },
-  { id: 'jordan-east-crossing', model: 'jordan', height: 1.81, position: [18, .34, -12.2], heading: 0, motion: 'walk', waiting: 'hair', outfit: '#4b505a', skinTone: '#75533f', route: { from: [17, -12.2], to: [17, 12.2], speed: 1.12, surface: 'crosswalk', lane: 1 } },
-  { id: 'harper-south-crossing', model: 'harper', height: 1.65, position: [-12.2, .34, -17.5], heading: Math.PI / 2, motion: 'walk', waiting: 'phone', outfit: '#68625d', skinTone: '#dfbca5', route: { from: [-12.2, -17], to: [12.2, -17], speed: 1.07, surface: 'crosswalk', lane: .5 } },
-  { id: 'maya-north-crossing', model: 'maya', height: 1.72, position: [-12.2, .34, 15.4], heading: Math.PI / 2, motion: 'walk', waiting: 'phone', outfit: '#575b62', skinTone: '#c6a086', route: { from: [-12.2, 17], to: [12.2, 17], speed: 1.11, surface: 'crosswalk', lane: 1.6 } },
-  { id: 'sam-west-crossing', model: 'sam', height: 1.74, position: [-15.4, .34, -12.2], heading: 0, motion: 'walk', waiting: 'hair', outfit: '#696a5d', skinTone: '#bb8c6d', route: { from: [-17, -12.2], to: [-17, 12.2], speed: 1.04, surface: 'crosswalk', lane: 1.6 } },
-  { id: 'owen-parcel', model: 'owen', height: 1.79, position: [-21, .34, -15.5], heading: .8, motion: 'walk', outfit: '#6d685e', skinTone: '#ad8165', route: sidewalkRoute([-21, -15.5], .89) },
-  { id: 'mei-waiting', model: 'mei', height: 1.52, position: [16, .34, -27], heading: -.8, motion: 'walk', outfit: '#726b64', skinTone: '#d8b39b', route: sidewalkRoute([16, -27], .83) },
-  { id: 'taylor-clipboard', model: 'taylor', height: 1.68, position: [-16, .34, 27], heading: .6, motion: 'walk', outfit: '#565b5b', skinTone: '#926d55', route: sidewalkRoute([-16, 27], .94) },
-  { id: 'riley-waiting', model: 'riley', height: 1.73, position: [-24, .34, 15.3], heading: 2.4, motion: 'walk', outfit: '#716b69', skinTone: '#c39a7c', route: sidewalkRoute([-24, 15.3], .97) },
-  { id: 'amara-office', model: 'amara', height: 1.66, position: [16, .34, -34], heading: -1.4, motion: 'walk', outfit: '#4c535d', skinTone: '#a17158', route: sidewalkRoute([16, -34], .93) },
-  { id: 'sage-waiting', model: 'sage', height: 1.76, position: [-16, .34, -30], heading: 1.9, motion: 'walk', outfit: '#80766c', skinTone: '#b58669', route: sidewalkRoute([-16, -30], .87) },
-  { id: 'priya-skateboard', model: 'priya', height: 1.65, position: [-36, .34, -16], heading: Math.PI / 2, motion: 'skate', outfit: '#4f5350', skinTone: '#906a52', route: sidewalkRoute([-36, -16], 1.55), skateboard: true },
-  { id: 'harper-dog-crossing', model: 'harper', height: 1.68, position: [-12.2, .34, -17.85], heading: Math.PI / 2, motion: 'walk', waiting: 'hair', outfit: '#565b57', skinTone: '#d7b399', route: { from: [-12.2, -17], to: [12.2, -17], speed: .9, surface: 'crosswalk', lane: .85 }, dog: { offset: [.6, .35] } },
+  { id: 'daniel-0700', model: 'daniel', height: 1.79, position: [-15.2, .34, -15], heading: 2.5, motion: 'walk', timeSlot: '07:00', route: sidewalkRoute([-15.2, -15], .88) },
+  { id: 'priya-1200', model: 'priya', height: 1.65, position: [15.4, .34, -14.3], heading: -.6, motion: 'walk', timeSlot: '12:00', route: sidewalkRoute([15.4, -14.3], .91) },
+  { id: 'morgan-1400', model: 'morgan', height: 1.68, position: [-15.1, .34, 15.8], heading: 1.1, motion: 'walk', timeSlot: '14:00', route: sidewalkRoute([-15.1, 15.8], .86) },
+  { id: 'nora-1800', model: 'nora', height: 1.59, position: [22, .34, -16], heading: -2.2, motion: 'walk', timeSlot: '18:00', route: sidewalkRoute([22, -16], .96) },
+  { id: 'leo-2000', model: 'leo', height: 1.12, position: [-20.3, .34, 16.1], heading: 1.8, motion: 'walk', timeSlot: '20:00', route: sidewalkRoute([-20.3, 16.1], .78) },
+  { id: 'jordan-crossing', model: 'jordan', height: 1.85, position: [-12.2, .34, 16.4], heading: Math.PI / 2, motion: 'walk', waiting: 'phone', route: { from: [-12.2, 17], to: [12.2, 17], speed: 1.18, surface: 'crosswalk', lane: .6 } },
+  { id: 'harper-crossing', model: 'harper', height: 1.68, position: [-16.4, .34, -12.2], heading: 0, motion: 'walk', waiting: 'forward', route: { from: [-17, -12.2], to: [-17, 12.2], speed: 1.05, surface: 'crosswalk', lane: .6 } },
+  { id: 'maya-sidewalk', model: 'maya', height: 1.70, position: [-16.4, .34, 19], heading: 0, motion: 'walk', route: sidewalkRoute([-16.4, 19], .95) },
+  { id: 'sam-dog-walker', model: 'sam', height: 1.77, position: [12.2, .34, -16.25], heading: -Math.PI / 2, motion: 'walk', waiting: 'look-around', route: { from: [12.2, -17], to: [-12.2, -17], speed: .82, surface: 'crosswalk', lane: .75 }, signalDelay: .4, backpack: true, gestureSide: 'l' },
+  { id: 'theo-backpack', model: 'theo', height: 1.57, position: [-16.2, .34, -22], heading: -1.7, motion: 'walk', route: sidewalkRoute([-16.2, -22], .92) },
+  { id: 'jordan-east-crossing', model: 'jordan', height: 1.81, position: [18, .34, -12.2], heading: 0, motion: 'walk', waiting: 'forward', route: { from: [17, -12.2], to: [17, 12.2], speed: 1.12, surface: 'crosswalk', lane: 1 } },
+  { id: 'harper-south-crossing', model: 'harper', height: 1.65, position: [-12.2, .34, -17.5], heading: Math.PI / 2, motion: 'walk', waiting: 'phone', route: { from: [-12.2, -17], to: [12.2, -17], speed: 1.07, surface: 'crosswalk', lane: .5 } },
+  { id: 'maya-north-crossing', model: 'maya', height: 1.72, position: [-12.2, .34, 15.4], heading: Math.PI / 2, motion: 'walk', waiting: 'look-around', route: { from: [-12.2, 17], to: [12.2, 17], speed: 1.11, surface: 'crosswalk', lane: 1.6 } },
+  { id: 'sam-west-crossing', model: 'sam', height: 1.74, position: [-15.4, .34, -12.2], heading: 0, motion: 'walk', waiting: 'phone', route: { from: [-17, -12.2], to: [-17, 12.2], speed: 1.04, surface: 'crosswalk', lane: 1.6 } },
+  { id: 'owen-parcel', model: 'owen', height: 1.79, position: [-21, .34, -15.5], heading: .8, motion: 'walk', route: sidewalkRoute([-21, -15.5], .89) },
+  { id: 'mei-waiting', model: 'mei', height: 1.52, position: [16, .34, -27], heading: -.8, motion: 'walk', route: sidewalkRoute([16, -27], .83) },
+  { id: 'taylor-clipboard', model: 'taylor', height: 1.68, position: [-16, .34, 27], heading: .6, motion: 'walk', route: sidewalkRoute([-16, 27], .94) },
+  { id: 'riley-waiting', model: 'riley', height: 1.73, position: [-24, .34, 15.3], heading: 2.4, motion: 'walk', route: sidewalkRoute([-24, 15.3], .97) },
+  { id: 'amara-office', model: 'amara', height: 1.66, position: [16, .34, -34], heading: -1.4, motion: 'walk', route: sidewalkRoute([16, -34], .93) },
+  { id: 'sage-waiting', model: 'sage', height: 1.76, position: [-16, .34, -30], heading: 1.9, motion: 'walk', route: sidewalkRoute([-16, -30], .87) },
+  { id: 'priya-skateboard', model: 'priya', height: 1.65, position: [-36, .34, -16], heading: Math.PI / 2, motion: 'walk', route: sidewalkRoute([-36, -16], 1.55) },
+  { id: 'harper-dog-crossing', model: 'harper', height: 1.68, position: [-12.2, .34, -17.85], heading: Math.PI / 2, motion: 'walk', waiting: 'look-around', route: { from: [-12.2, -17], to: [12.2, -17], speed: .9, surface: 'crosswalk', lane: .85 }, backpack: true, gestureSide: 'l' },
 ]
 
 type CrossingState = {
@@ -79,19 +79,29 @@ type SidewalkState = {
   distance: number; direction: 1 | -1
   entryFrom: Point; entryTo: Point; entryLength: number; entryTraveled: number
 }
-type DogGait = { phase: { value: number }; activity: { value: number } }
+type GestureRig = {
+  upperArm: THREE.Object3D; lowerArm: THREE.Object3D
+  hand: THREE.Object3D; head: THREE.Object3D; side: number
+}
 type WaitingPose = {
-  behavior: WaitingBehavior; upperArm: THREE.Object3D; lowerArm: THREE.Object3D
-  hand: THREE.Object3D; head: THREE.Object3D; side: number; blend: number; phone?: THREE.Group
+  behavior: WaitingBehavior
+  head: THREE.Object3D
+  blend: number
+  time: number
+  glancePeriod: number
+  glanceDirection: number
+  phone?: { object: THREE.Group; rig: GestureRig; grip: THREE.Object3D }
 }
 type Actor = {
-  spec: PersonSpec; pivot: THREE.Group; model: THREE.Object3D; mixer?: THREE.AnimationMixer
-  elapsed: number; heading: number; board?: THREE.Object3D; crossing?: CrossingState
+  spec: PersonSpec; pivot: THREE.Group; mixer?: THREE.AnimationMixer
+  elapsed: number; heading: number; crossing?: CrossingState
   sidewalk?: SidewalkState
-  walkAction?: THREE.AnimationAction; idleAction?: THREE.AnimationAction; walking?: boolean; dogGait?: DogGait[]
+  walkAction?: THREE.AnimationAction; idleAction?: THREE.AnimationAction; walking?: boolean
   proceduralGait?: ProceduralGait
+  gesture?: WalkingGesture
+  gestureRig?: GestureRig
+  gestureBase?: Map<THREE.Object3D, THREE.Quaternion>
   root?: { bone: THREE.Object3D; restPosition: THREE.Vector3 }; waitingPose?: WaitingPose
-  leash?: { mesh: THREE.Mesh; hand?: THREE.Object3D; collar: THREE.Vector3 }
 }
 
 function crossingAxis(route: CrosswalkRoute): CrossingAxis {
@@ -108,14 +118,17 @@ function routeIsOnSurface(route: Route, x: number, z: number) {
     return (ax <= 13.5 && Math.abs(az - 17) <= 2.1)
       || (az <= 13.5 && Math.abs(ax - 17) <= 2.1)
   }
-  return (ax >= 19 && az >= 13.1 && az <= 18.6)
-    || (az >= 19 && ax >= 13.1 && ax <= 18.6)
-    || (ax >= 18.5 && ax <= 22 && az >= 18.5 && az <= 22)
+  return ax >= 13.1 && az >= 13.1 && Math.min(ax, az) <= SIDEWALK_OUTER_EDGE
 }
 
 export function validateRoutes() {
+  const walkingSpeeds = new Set<number>()
   for (const person of PEOPLE) {
     if (!person.route) throw new Error(`${person.id} has no route`)
+    if (person.motion === 'walk') {
+      if (walkingSpeeds.has(person.route.speed)) throw new Error(`${person.id} shares another walker's speed`)
+      walkingSpeeds.add(person.route.speed)
+    }
     if (person.route.surface === 'sidewalk') {
       const length = pathLength(person.route.points)
       for (let step = 0; step <= 240; step++) {
@@ -126,15 +139,8 @@ export function validateRoutes() {
     }
     for (const forward of [true, false]) {
       for (let step = 0; step <= 120; step++) {
-        const pose = crossingPose(person.route, step / 120, forward)
-        const { x, z, heading } = pose
+        const { x, z } = crossingPose(person.route, step / 120, forward)
         if (!routeIsOnSurface(person.route, x, z)) throw new Error(`${person.id} leaves its ${person.route.surface} at ${x.toFixed(2)}, ${z.toFixed(2)}`)
-        if (person.dog) {
-          const [side, ahead] = person.dog.offset.map(value => value * CHARACTER_SCALE)
-          const dogX = x + side * Math.cos(heading) + ahead * Math.sin(heading)
-          const dogZ = z - side * Math.sin(heading) + ahead * Math.cos(heading)
-          if (!routeIsOnSurface(person.route, dogX, dogZ)) throw new Error(`${person.id}'s dog leaves its ${person.route.surface} at ${dogX.toFixed(2)}, ${dogZ.toFixed(2)}`)
-        }
       }
     }
     for (const atEnd of [true, false]) {
@@ -142,49 +148,34 @@ export function validateRoutes() {
       for (const [index, points] of [paths.outbound, paths.inbound].entries()) {
         const cruise = index === 0 ? [points[1], points[2]] : [points[0], points[1]]
         for (let step = 0; step <= 60; step++) {
-          const { x, z, heading } = pathPose(cruise, pathLength(cruise) * step / 60, 1)
+          const { x, z } = pathPose(cruise, pathLength(cruise) * step / 60, 1)
           if (!routeIsOnSurface({ surface: 'sidewalk', points: cruise, speed: person.route.speed }, x, z)) throw new Error(`${person.id} leaves the outer sidewalk at ${x.toFixed(2)}, ${z.toFixed(2)}`)
-          if (person.dog) {
-            const side = person.dog.offset[0] * CHARACTER_SCALE, ahead = person.dog.offset[1] * CHARACTER_SCALE
-            const dogX = x + side * Math.cos(heading) + ahead * Math.sin(heading)
-            const dogZ = z - side * Math.sin(heading) + ahead * Math.cos(heading)
-            if (!routeIsOnSurface({ surface: 'sidewalk', points: cruise, speed: person.route.speed }, dogX, dogZ)) throw new Error(`${person.id}'s dog leaves the outer sidewalk at ${dogX.toFixed(2)}, ${dogZ.toFixed(2)}`)
-          }
         }
       }
     }
   }
 }
 
-function cloneModel(source: THREE.Object3D) {
-  const model = cloneSkeleton(source)
-  const materials = new Map<THREE.Material, THREE.Material>()
-  model.traverse(object => {
-    const mesh = object as THREE.Mesh
-    if (!mesh.isMesh) return
-    const cloneMaterial = (material: THREE.Material) => {
-      let copy = materials.get(material)
-      if (!copy) { copy = material.clone(); materials.set(material, copy) }
-      return copy
-    }
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMaterial) : cloneMaterial(mesh.material)
+export function steadyWalkClip(source: THREE.AnimationClip, alignArmSwing = false) {
+  // The route provides root motion. Keep the hips synchronized with the legs and align
+  // the arm peak with the opposite foot plant in the two-stride Walk_Relaxed clip.
+  const tracks = source.tracks.filter(track => !/^(?:Root|spine_0[1-3]|neck_0[1-9]|head|clavicle_[lr])\./.test(track.name)).map(track => {
+    if (!alignArmSwing || !/^(?:upperarm|lowerarm|hand)_[lr]\./.test(track.name)) return track
+    const samples = Math.ceil(source.duration * 60)
+    const times = Float32Array.from({ length: samples + 1 }, (_, index) => index / samples * source.duration)
+    // GLTFLoader supplies a spline interpolant for these tracks. Its evaluated
+    // result contains the pose alone, without the tangents stored in the file.
+    const interpolant = (track as THREE.KeyframeTrack & { createInterpolant(): THREE.Interpolant }).createInterpolant()
+    const valueSize = interpolant.evaluate(0).length
+    const values = new Float32Array(times.length * valueSize)
+    const strideTime = source.duration / 2
+    times.forEach((time, index) => {
+      values.set(interpolant.evaluate((time + strideTime * .20) % source.duration), index * valueSize)
+    })
+    return track instanceof THREE.QuaternionKeyframeTrack
+      ? new THREE.QuaternionKeyframeTrack(track.name, times, values)
+      : new THREE.VectorKeyframeTrack(track.name, times, values)
   })
-  return model
-}
-
-function makeMaterialsUnique(model: THREE.Object3D) {
-  model.traverse(object => {
-    const mesh = object as THREE.Mesh
-    if (!mesh.isMesh) return
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(material => material.clone()) : mesh.material.clone()
-  })
-}
-
-export function steadyWalkClip(source: THREE.AnimationClip) {
-  // The authored limb cycle already alternates opposite arms and legs. Keep its
-  // knee, foot, and elbow motion. The route pivot carries the figure while
-  // the root, pelvis, spine, shoulders, neck, and head stay in place.
-  const tracks = source.tracks.filter(track => !/^(?:Root|pelvis|spine_0[1-3]|neck_0[1-9]|head|clavicle_[lr])\./.test(track.name))
   return new THREE.AnimationClip(`${source.name}_steady`, source.duration, tracks)
 }
 
@@ -192,7 +183,9 @@ function makePhone() {
   const phone = new THREE.Group()
   phone.name = 'waiting-phone'
   const shell = new THREE.Mesh(new THREE.BoxGeometry(.13, .23, .018), new THREE.MeshStandardMaterial({ color: '#272b2d', roughness: .48, metalness: .28 }))
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(.113, .205), new THREE.MeshPhysicalMaterial({ color: '#121719', roughness: .2, metalness: .08, clearcoat: .7 }))
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(.113, .205), new THREE.MeshPhysicalMaterial({
+    color: '#26343d', emissive: '#3a637b', emissiveIntensity: .32, roughness: .2, metalness: .08, clearcoat: .7,
+  }))
   screen.position.z = .0105
   shell.castShadow = screen.castShadow = false
   shell.receiveShadow = screen.receiveShadow = false
@@ -201,17 +194,35 @@ function makePhone() {
   return phone
 }
 
-function makeWaitingPose(spec: PersonSpec, model: THREE.Object3D, pivot: THREE.Group): WaitingPose | undefined {
-  if (!spec.waiting) return undefined
-  const sideName = spec.dog ? 'l' : 'r'
+function findGestureRig(model: THREE.Object3D, sideName: 'l' | 'r'): GestureRig | undefined {
   const upperArm = model.getObjectByName(`upperarm_${sideName}`)
   const lowerArm = model.getObjectByName(`lowerarm_${sideName}`)
   const hand = model.getObjectByName(`hand_${sideName}`)
   const head = model.getObjectByName('head')
   if (!upperArm || !lowerArm || !hand || !head) return undefined
-  const phone = spec.waiting === 'phone' ? makePhone() : undefined
-  if (phone) pivot.add(phone)
-  return { behavior: spec.waiting, upperArm, lowerArm, hand, head, side: sideName === 'l' ? 1 : -1, blend: 0, phone }
+  return { upperArm, lowerArm, hand, head, side: sideName === 'l' ? 1 : -1 }
+}
+
+function makeWaitingPose(spec: PersonSpec, model: THREE.Object3D, pivot: THREE.Group, index: number): WaitingPose | undefined {
+  if (!spec.waiting) return undefined
+  const head = model.getObjectByName('head')
+  if (!head) return undefined
+  const rig = spec.waiting === 'phone' ? findGestureRig(model, 'r') : undefined
+  const pose: WaitingPose = {
+    head, behavior: spec.waiting, blend: 0, time: (index * 1.37) % 5,
+    glancePeriod: 4.6 + index % 4 * .55, glanceDirection: index % 2 === 0 ? 1 : -1,
+  }
+  if (rig) {
+    const object = makePhone()
+    pivot.add(object)
+    pose.phone = { object, rig, grip: model.getObjectByName('middle_01_r') ?? rig.hand }
+  }
+  return pose
+}
+
+function saveGestureBase(actor: Actor, ...bones: THREE.Object3D[]) {
+  const base = actor.gestureBase ??= new Map()
+  for (const bone of bones) if (!base.has(bone)) base.set(bone, bone.quaternion.clone())
 }
 
 function rotateBoneToward(bone: THREE.Object3D, hand: THREE.Object3D, target: THREE.Vector3, weight: number) {
@@ -227,80 +238,82 @@ function rotateBoneToward(bone: THREE.Object3D, hand: THREE.Object3D, target: TH
   bone.updateWorldMatrix(true, true)
 }
 
+function turnHead(actor: Actor, head: THREE.Object3D, heading: THREE.Quaternion, pitch: number, yaw: number, roll: number) {
+  const bodyToParent = head.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(heading)
+  const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'))
+  saveGestureBase(actor, head)
+  head.quaternion.premultiply(bodyToParent.clone().multiply(rotation).multiply(bodyToParent.invert()))
+}
+
+function reachWithArm(actor: Actor, rig: GestureRig, target: THREE.Vector3, elbowOut: THREE.Vector3, weight: number) {
+  const { upperArm, lowerArm, hand } = rig
+  const shoulder = upperArm.getWorldPosition(new THREE.Vector3())
+  const restElbow = lowerArm.getWorldPosition(new THREE.Vector3())
+  const restWrist = hand.getWorldPosition(new THREE.Vector3())
+  const elbow = new THREE.Vector3(), wrist = new THREE.Vector3()
+  solveArmReach(shoulder, target, elbowOut, shoulder.distanceTo(restElbow), restElbow.distanceTo(restWrist), elbow, wrist)
+  saveGestureBase(actor, upperArm, lowerArm)
+  rotateBoneToward(upperArm, lowerArm, elbow, weight)
+  rotateBoneToward(lowerArm, hand, wrist, weight)
+}
+
 function updateWaitingPose(actor: Actor, dt: number, walking: boolean) {
   const pose = actor.waitingPose
   if (!pose) return
   pose.blend = THREE.MathUtils.damp(pose.blend, walking ? 0 : 1, 5, dt)
-  if (pose.blend < .005) {
-    if (pose.phone) pose.phone.visible = false
+  const { blend, head, phone } = pose
+  if (phone) phone.object.visible = blend > .22
+  if (blend < .005 || pose.behavior === 'forward') return
+  if (!walking) pose.time += dt
+  const heading = actor.pivot.getWorldQuaternion(new THREE.Quaternion())
+  if (pose.behavior === 'look-around') {
+    const cycle = Math.floor(pose.time / pose.glancePeriod)
+    const time = pose.time % pose.glancePeriod
+    const hold = THREE.MathUtils.smoothstep(time, .24, .95) * (1 - THREE.MathUtils.smoothstep(time, 2.15, 3))
+    const yaw = hold * blend * .62 * (cycle % 2 === 0 ? pose.glanceDirection : -pose.glanceDirection)
+    turnHead(actor, head, heading, -.055 * hold * blend, yaw, yaw * .12)
     return
   }
-  actor.pivot.updateWorldMatrix(true, true)
-  const head = pose.head.getWorldPosition(new THREE.Vector3())
-  const gesture = actor.elapsed * (pose.behavior === 'hair' ? 2.1 : 1.7)
-  const offset = pose.behavior === 'phone'
-    ? new THREE.Vector3(pose.side * .21, -.43 + Math.sin(gesture) * .015, .27)
-    : new THREE.Vector3(pose.side * (.23 + Math.sin(gesture) * .025), .12 + Math.sin(gesture * .6) * .025, .09)
-  offset.applyQuaternion(actor.pivot.getWorldQuaternion(new THREE.Quaternion()))
-  const target = head.add(offset)
-  for (let i = 0; i < 2; i++) {
-    rotateBoneToward(pose.upperArm, pose.hand, target, pose.blend * .75)
-    rotateBoneToward(pose.lowerArm, pose.hand, target, pose.blend * .75)
-  }
-  if (pose.phone) {
-    pose.phone.visible = pose.blend > .25
-    const hand = pose.hand.getWorldPosition(new THREE.Vector3())
-    const headPosition = pose.head.getWorldPosition(new THREE.Vector3())
-    pose.phone.position.copy(actor.pivot.worldToLocal(hand))
-    pose.phone.lookAt(headPosition)
-  }
+  if (!phone) return
+  const { rig, grip, object } = phone
+  const height = actor.spec.height * CHARACTER_SCALE
+  const headPosition = head.getWorldPosition(new THREE.Vector3())
+  const offset = new THREE.Vector3(rig.side * .055, -.24 + Math.sin(pose.time * 1.25) * .008, .16)
+  const target = offset.multiplyScalar(height).applyQuaternion(heading).add(headPosition)
+  const elbowOut = new THREE.Vector3(rig.side * .5, -1, -.35).applyQuaternion(heading)
+  reachWithArm(actor, rig, target, elbowOut, blend)
+  turnHead(actor, head, heading, .48 * blend, rig.side * .12 * blend, 0)
+
+  const palm = rig.hand.getWorldPosition(new THREE.Vector3()).lerp(grip.getWorldPosition(new THREE.Vector3()), .8)
+  palm.addScaledVector(headPosition.sub(palm).normalize(), .035)
+  object.position.copy(actor.pivot.worldToLocal(palm))
+  object.lookAt(head.getWorldPosition(headPosition))
 }
 
-function styleMaterials(root: THREE.Object3D, tint: string, skinTone: string) {
-  const color = new THREE.Color(tint)
-  const skinColor = new THREE.Color(skinTone)
-  const processed = new Set<THREE.Material>()
-  root.traverse(object => {
-    const mesh = object as THREE.Mesh
-    if (!mesh.isMesh) return
-    mesh.castShadow = false
-    mesh.receiveShadow = false
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-    for (const material of materials) {
-      if (!(material instanceof THREE.MeshStandardMaterial)) continue
-      if (processed.has(material)) continue
-      processed.add(material)
-      const name = material.name.toLowerCase()
-      if (/(\.body$| skin(?:\.\d+)?$)/.test(name)) {
-        const rgb = [skinColor.r, skinColor.g, skinColor.b].map(value => value.toFixed(5)).join(', ')
-        const previous = material.onBeforeCompile
-        material.onBeforeCompile = (shader, renderer) => {
-          previous(shader, renderer)
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <map_fragment>',
-            `#include <map_fragment>\nfloat skinLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));\ndiffuseColor.rgb = mix(diffuseColor.rgb, skinLuma * vec3(${rgb}) * 2.0, 0.45);`,
-          )
-        }
-        material.customProgramCacheKey = () => `skin-${skinTone}`
-        material.needsUpdate = true
-        continue
-      }
-      if (!/(suit|top|bottom|fabric|trouser|shoe|accessory|lining|backpack|sport|jacket|canvas|citrus|reflective|teal)/.test(name)) continue
-      // Keep the source fabric weave and folds while removing saturated garment colors.
-      material.color.set('#ffffff')
-      const rgb = [color.r, color.g, color.b].map(value => value.toFixed(5)).join(', ')
-      const previous = material.onBeforeCompile
-      material.onBeforeCompile = (shader, renderer) => {
-        previous(shader, renderer)
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>\nfloat clothLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));\ndiffuseColor.rgb = clothLuma * vec3(${rgb}) * 2.5;`,
-        )
-      }
-      material.customProgramCacheKey = () => `neutral-cloth-${tint}`
-      material.needsUpdate = true
-    }
-  })
+function updateWalkingGestures(actor: Actor, dt: number, walking: boolean) {
+  if (!actor.gesture) return
+  const gesture = advanceWalkingGesture(actor.gesture, dt, walking)
+  const gait = actor.proceduralGait
+  if (gait) {
+    gait.look.value.set(gesture.turn, gesture.tilt)
+    gait.setHairTouch(gesture.touch, gesture.brush)
+    return
+  }
+  const rig = actor.gestureRig
+  if (!rig) return
+  const { head, side } = rig
+  if (Math.abs(gesture.turn) > .001 || gesture.touch > .001) {
+    const heading = actor.pivot.getWorldQuaternion(new THREE.Quaternion())
+    turnHead(actor, head, heading, gesture.touch * .10, gesture.turn, gesture.tilt - side * gesture.touch * .065)
+    if (gesture.touch <= .001) return
+
+    const height = actor.spec.height * CHARACTER_SCALE
+    const target = head.getWorldPosition(new THREE.Vector3()).add(
+      new THREE.Vector3(side * .084, .054 + gesture.brush, .055).multiplyScalar(height).applyQuaternion(heading),
+    )
+    const elbowOut = new THREE.Vector3(side, -.68, .7).applyQuaternion(heading)
+    reachWithArm(actor, rig, target, elbowOut, gesture.touch)
+  }
 }
 
 function placeAtGround(model: THREE.Object3D, height: number) {
@@ -322,72 +335,11 @@ function addBackpack(walker: THREE.Object3D, source: THREE.Object3D) {
     const mesh = part as THREE.Mesh
     if (!mesh.isMesh || !/backpack/i.test(mesh.name)) continue
     const copy = mesh.clone()
-    copy.material = Array.isArray(mesh.material) ? mesh.material.map(material => material.clone()) : mesh.material.clone()
     copy.castShadow = false
     copy.receiveShadow = false
     backpack.add(copy)
   }
   walker.add(backpack)
-}
-
-function setDogGait(dog: THREE.Object3D) {
-  const uniforms: DogGait[] = []
-  dog.traverse(object => {
-    const mesh = object as THREE.Mesh
-    if (!mesh.isMesh || !(mesh.material instanceof THREE.MeshStandardMaterial)) return
-    mesh.castShadow = false
-    mesh.receiveShadow = false
-    mesh.geometry.computeBoundingBox()
-    const bounds = mesh.geometry.boundingBox!
-    const halfX = (bounds.max.x - bounds.min.x) / 2
-    const halfZ = (bounds.max.z - bounds.min.z) / 2
-    const centerX = (bounds.min.x + bounds.max.x) / 2
-    const centerZ = (bounds.min.z + bounds.max.z) / 2
-    const height = bounds.max.y - bounds.min.y
-    const phase = { value: 0 }
-    const activity = { value: 0 }
-    uniforms.push({ phase, activity })
-    const material = mesh.material
-    const previous = material.onBeforeCompile
-    material.onBeforeCompile = (shader, renderer) => {
-      previous(shader, renderer)
-      shader.uniforms.uDogGait = phase
-      shader.uniforms.uDogActivity = activity
-      shader.vertexShader = `uniform float uDogGait;\nuniform float uDogActivity;\n${shader.vertexShader}`.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        float dogHeight = (position.y - ${bounds.min.y.toFixed(6)}) / ${height.toFixed(6)};
-        float dogLeg = 1.0 - smoothstep(0.13, 0.48, dogHeight);
-        float dogSide = position.x < ${centerX.toFixed(6)} ? 0.0 : 3.141593;
-        float dogFront = position.z < ${centerZ.toFixed(6)} ? 0.0 : 3.141593;
-        float dogStep = uDogGait + dogSide + dogFront;
-        transformed.z += sin(dogStep) * ${(halfZ * .09).toFixed(6)} * dogLeg * uDogActivity;
-        transformed.y += max(0.0, cos(dogStep)) * ${(height * .035).toFixed(6)} * dogLeg * uDogActivity;
-        transformed.x += sin(uDogGait * 0.5) * ${(halfX * .012).toFixed(6)} * (1.0 - dogLeg) * uDogActivity;`,
-      )
-    }
-    material.customProgramCacheKey = () => 'dog-gait-v2'
-    material.needsUpdate = true
-  })
-  return uniforms
-}
-
-function makeLeash(collar: THREE.Vector3) {
-  const points = [
-    new THREE.Vector3(.22, 1.02, .12).multiplyScalar(CHARACTER_SCALE),
-    new THREE.Vector3(.42, .78, .27).multiplyScalar(CHARACTER_SCALE),
-    new THREE.Vector3(.45, .49, .40).multiplyScalar(CHARACTER_SCALE),
-    collar,
-  ]
-  const curve = new THREE.CatmullRomCurve3(points)
-  const leash = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 20, .013 * CHARACTER_SCALE, 5, false),
-    new THREE.MeshStandardMaterial({ color: '#393a38', roughness: .96 }),
-  )
-  leash.name = 'dog-leash'
-  leash.castShadow = false
-  leash.receiveShadow = false
-  return leash
 }
 
 export class PedestrianEnsemble {
@@ -397,15 +349,12 @@ export class PedestrianEnsemble {
   static async load() {
     validateRoutes()
     const ensemble = new PedestrianEnsemble()
-    ensemble.group.name = 'pedestrians-and-dog'
+    ensemble.group.name = 'pedestrians'
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
     const modelNames = [...new Set(PEOPLE.map(spec => spec.model))]
     const modelFiles = await Promise.all(modelNames.map(name => loader.loadAsync(`${import.meta.env.BASE_URL}models/pedestrians/${name}.glb`)))
+    for (const file of modelFiles) prepareLightCoordinates(file.scene)
     const loaded = new Map(modelNames.map((name, index) => [name, modelFiles[index]] as const))
-    const [dogFile, skateboardFile] = await Promise.all([
-      loader.loadAsync(`${import.meta.env.BASE_URL}models/pedestrians/dog.glb`),
-      loader.loadAsync(`${import.meta.env.BASE_URL}models/pedestrians/skateboard.glb`),
-    ])
 
     for (let index = 0; index < PEOPLE.length; index++) {
       const spec = PEOPLE[index]
@@ -415,15 +364,20 @@ export class PedestrianEnsemble {
       pivot.userData = { pedestrianId: spec.id, shadowStudyTime: spec.timeSlot ?? null }
       pivot.position.set(...spec.position)
       pivot.rotation.y = spec.heading
-      const model = cloneModel(gltf.scene)
+      const model = cloneSkeleton(gltf.scene)
       placeAtGround(model, spec.height * CHARACTER_SCALE)
-      if (spec.dog) addBackpack(model, loaded.get('theo')!.scene)
-      if (spec.skateboard) model.position.y += .278
+      if (spec.backpack) addBackpack(model, loaded.get('theo')!.scene)
       const authoredWalk = THREE.AnimationClip.findByName(gltf.animations, 'Walk_Relaxed')
-      const needsProceduralGait = (spec.motion === 'walk' || spec.motion === 'skate') && !authoredWalk
-      if (needsProceduralGait) makeMaterialsUnique(model)
-      styleMaterials(model, spec.outfit, spec.skinTone)
-      const proceduralGait = needsProceduralGait ? attachProceduralGait(model, spec.motion === 'skate' ? 'skate' : 'walk') : undefined
+      const needsProceduralGait = spec.motion === 'walk' && !authoredWalk
+      model.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return
+        object.castShadow = object.receiveShadow = false
+        object.material = Array.isArray(object.material)
+          ? object.material.map(pedestrianLightMaterial)
+          : pedestrianLightMaterial(object.material)
+      })
+      const proceduralGait = needsProceduralGait ? attachProceduralGait(model, 'walk', spec.model) : undefined
+      if (proceduralGait) proceduralGait.phase.value = index * 2.39996 % (Math.PI * 2)
       pivot.add(model)
       ensemble.group.add(pivot)
 
@@ -448,7 +402,8 @@ export class PedestrianEnsemble {
         mixer = new THREE.AnimationMixer(model)
         const clipName = spec.motion === 'walk' ? 'Walk_Relaxed' : 'Idle_Standing'
         const clip = spec.motion === 'walk' ? authoredWalk : THREE.AnimationClip.findByName(gltf.animations, clipName)
-        const actionClip = spec.motion === 'walk' && clip ? steadyWalkClip(clip) : clip
+        const actionClip = spec.motion === 'walk' && clip ? steadyWalkClip(clip, true) : clip
+        const walkRate = (spec.route?.speed ?? 1) / (spec.height * .74)
         if (crossing) {
           const idleClip = THREE.AnimationClip.findByName(gltf.animations, 'Idle_Standing')
           if (actionClip) walkAction = mixer.clipAction(actionClip)
@@ -458,42 +413,23 @@ export class PedestrianEnsemble {
           }
         } else if (actionClip) {
           const action = mixer.clipAction(actionClip).play()
-          if (spec.motion === 'walk' && spec.route) action.timeScale = spec.route.speed / 1.05
+          if (spec.motion === 'walk' && spec.route) {
+            action.timeScale = walkRate
+            action.time = (index * .17) % actionClip.duration
+          }
         }
-        if (walkAction && spec.route) walkAction.timeScale = spec.route.speed / 1.05
+        if (walkAction && spec.route) walkAction.timeScale = walkRate
       }
       const rootBone = model.getObjectByName('Root')
       const actor: Actor = {
-        spec, pivot, model, mixer, elapsed: index * .37, heading: spec.heading,
+        spec, pivot, mixer, elapsed: index * .37, heading: spec.heading,
         crossing, sidewalk, walkAction, idleAction, proceduralGait, walking: !crossing && !!spec.route,
+        gesture: spec.motion === 'walk' ? createWalkingGesture(index) : undefined,
+        gestureRig: authoredWalk ? findGestureRig(model, spec.gestureSide ?? (index % 2 === 0 ? 'l' : 'r')) : undefined,
         root: rootBone ? { bone: rootBone, restPosition: rootBone.position.clone() } : undefined,
-        waitingPose: crossing ? makeWaitingPose(spec, model, pivot) : undefined,
+        waitingPose: crossing ? makeWaitingPose(spec, model, pivot, index) : undefined,
       }
       ensemble.actors.push(actor)
-
-      if (spec.skateboard) {
-        const board = cloneModel(skateboardFile.scene)
-        board.name = 'riding-skateboard'
-        placeAtGround(board, .278)
-        board.rotation.y = Math.PI / 2
-        board.traverse(object => { object.castShadow = false; object.receiveShadow = false })
-        pivot.add(board)
-        actor.board = board
-      }
-
-      if (spec.dog) {
-        const dog = cloneModel(dogFile.scene)
-        dog.name = 'walking-dog'
-        placeAtGround(dog, .58 * CHARACTER_SCALE)
-        const [side, ahead] = spec.dog.offset
-        dog.position.set(side * CHARACTER_SCALE, dog.position.y, ahead * CHARACTER_SCALE)
-        dog.traverse(object => { object.castShadow = false; object.receiveShadow = false })
-        actor.dogGait = setDogGait(dog)
-        const collar = new THREE.Vector3(side, .35, ahead).multiplyScalar(CHARACTER_SCALE)
-        const leash = makeLeash(collar)
-        pivot.add(dog, leash)
-        actor.leash = { mesh: leash, hand: model.getObjectByName('hand_r') ?? undefined, collar }
-      }
     }
     return ensemble
   }
@@ -586,37 +522,24 @@ export class PedestrianEnsemble {
         }
       }
       actor.walking = walking
+      if (actor.gestureBase) {
+        for (const [bone, quaternion] of actor.gestureBase) bone.quaternion.copy(quaternion)
+        actor.gestureBase.clear()
+      }
       actor.mixer?.update(dt)
       if (actor.proceduralGait) {
-        actor.proceduralGait.phase.value += dt * Math.PI * 2 * (spec.route?.speed ?? 1) / 1.05
-        actor.proceduralGait.activity.value = THREE.MathUtils.damp(actor.proceduralGait.activity.value, walking ? 1 : 0, 8, dt)
+        const { activity, phase, stride } = actor.proceduralGait
+        const speed = spec.route?.speed ?? 1
+        const height = spec.height ?? 1.7
+        // The stance covers twice this reach in 60% of a stride cycle.
+        const cyclesPerSecond = Math.max(.80, .30 * speed / (.18 * height))
+        stride.value = .30 * speed / (cyclesPerSecond * height)
+        activity.value = THREE.MathUtils.damp(activity.value, walking ? 1 : 0, 8, dt)
+        if (walking || activity.value > .005) phase.value = (phase.value + dt * Math.PI * 2 * cyclesPerSecond) % (Math.PI * 2)
       }
       if (actor.crossing && !walking && actor.root) actor.root.bone.position.copy(actor.root.restPosition)
+      updateWalkingGestures(actor, dt, walking)
       updateWaitingPose(actor, dt, walking)
-      for (const gait of actor.dogGait ?? []) {
-        gait.phase.value = actor.elapsed * 7
-        gait.activity.value = walking ? 1 : 0
-      }
-      if (actor.board) {
-        actor.board.rotation.z = Math.sin(actor.elapsed * 3.4) * .018
-        actor.model.rotation.x = -.075
-        actor.model.rotation.z = 0
-      }
-      if (actor.leash) {
-        pivot.updateWorldMatrix(true, true)
-        const hand = actor.leash.hand
-          ? pivot.worldToLocal(actor.leash.hand.getWorldPosition(new THREE.Vector3()))
-          : new THREE.Vector3(.22, 1.02, .12).multiplyScalar(CHARACTER_SCALE)
-        const { collar } = actor.leash
-        const curve = new THREE.CatmullRomCurve3([
-          hand,
-          hand.clone().lerp(collar, .35).add(new THREE.Vector3(0, -.26 * CHARACTER_SCALE, 0)),
-          hand.clone().lerp(collar, .7).add(new THREE.Vector3(0, -.34 * CHARACTER_SCALE, 0)),
-          collar,
-        ])
-        actor.leash.mesh.geometry.dispose()
-        actor.leash.mesh.geometry = new THREE.TubeGeometry(curve, 20, .013 * CHARACTER_SCALE, 5, false)
-      }
     }
   }
 }

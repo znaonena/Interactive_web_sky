@@ -5,7 +5,7 @@ import { PedestrianEnsemble, steadyWalkClip } from '../src/intersection/pedestri
 import { attachProceduralGait } from '../src/intersection/procedural-gait.ts'
 import { sidewalkRoute } from '../src/intersection/routes.ts'
 
-test('walking clips keep limb motion and lock the torso and root', () => {
+test('walking clips keep the pelvis and legs in sync while the route controls the root', () => {
   const times = [0, 1]
   const identity = [0, 0, 0, 1, 0, 0, 0, 1]
   const clip = new THREE.AnimationClip('walk', 1, [
@@ -16,21 +16,32 @@ test('walking clips keep limb motion and lock the torso and root', () => {
     new THREE.QuaternionKeyframeTrack('thigh_l.quaternion', times, identity),
     new THREE.QuaternionKeyframeTrack('upperarm_r.quaternion', times, identity),
   ])
-  assert.deepEqual(steadyWalkClip(clip).tracks.map(track => track.name), ['thigh_l.quaternion', 'upperarm_r.quaternion'])
+  assert.deepEqual(steadyWalkClip(clip).tracks.map(track => track.name), ['pelvis.quaternion', 'thigh_l.quaternion', 'upperarm_r.quaternion'])
 })
 
-test('figures without a skeleton receive independently animated limbs with a fixed torso', () => {
+test('aligning arm swing preserves both authored strides and closes the loop', () => {
+  const arm = new THREE.VectorKeyframeTrack('hand_l.position', [0, .2, 1, 1.2, 2], [
+    0, 0, 0, 0, 0, .3, 0, 0, 0, 0, 0, .2, 0, 0, 0,
+  ])
+  const [aligned] = steadyWalkClip(new THREE.AnimationClip('walk', 2, [arm]), true).tracks
+  const handZ = (sample: number) => aligned.values[sample * 3 + 2]
+  assert.ok(Math.abs(handZ(0) - .3) < 1e-5)
+  assert.ok(Math.abs(handZ(60) - .2) < 1e-5)
+  assert.equal(handZ(120), handZ(0))
+})
+
+test('figures without a skeleton receive walking and gesture uniforms in their material', () => {
   const material = new THREE.MeshStandardMaterial()
   const model = new THREE.Group()
   model.add(new THREE.Mesh(new THREE.BoxGeometry(.8, 2, .4), material))
-  const gait = attachProceduralGait(model)
+  const gait = attachProceduralGait(model, 'walk', 'daniel')
   const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <begin_vertex>', fragmentShader: '' }
   material.onBeforeCompile(shader as never, {} as never)
   assert.equal(shader.uniforms.uWalkerPhase, gait.phase)
   assert.equal(shader.uniforms.uWalkerActivity, gait.activity)
-  assert.match(shader.vertexShader, /gaitLegAngle/)
-  assert.match(shader.vertexShader, /gaitArmAngle/)
-  assert.match(shader.vertexShader, /1\.0 - smoothstep\(0\.38, 0\.50, gaitY\)/)
+  assert.equal(shader.uniforms.uWalkerStride, gait.stride)
+  assert.equal(shader.uniforms.uWalkerLook, gait.look)
+  assert.equal(shader.uniforms.uWalkerTouch, gait.touch)
 })
 
 test('the gait phase advances whenever a static figure moves along a sidewalk', () => {

@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 
+export const CROSSWALK_CENTER_DISTANCE = 17
+export const CROSSWALK_DEPTH = 10
+
 export type CrossingRoute = {
   from: [number, number]
   to: [number, number]

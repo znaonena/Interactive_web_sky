@@ -38,7 +38,7 @@ test('pedestrians start only on their green with enough time to reach the opposi
   assert.equal(canStartCrossing('z', crossingSeconds, 32, 2), true)
 })
 
-test('the right-side dog walker waits for the opening signal change before crossing', () => {
+test('the right-side pedestrian waits for the opening signal change before crossing', () => {
   const crossingSeconds = 24.4 / (.82 * 2)
   assert.equal(signalState(SCENE_TRAFFIC_OFFSET_SECONDS).pedestrianGreenAxis, 'z')
   assert.equal(canStartCrossing('x', crossingSeconds, SCENE_TRAFFIC_OFFSET_SECONDS), false)

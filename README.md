@@ -11,7 +11,11 @@ npm ci
 npm run dev
 ```
 
-터미널에 표시된 주소의 `/`에서 장면을 열 수 있습니다.
+[http://localhost:5177/](http://localhost:5177/)에서 장면을 열 수 있습니다. 같은 네트워크의 다른 기기에서는 터미널의 `Network` 주소를 사용하세요.
+
+## Spotify 재생
+
+주차된 흰색 트럭을 클릭하면 No Party For Cao Dong의 《瓦合》 앨범 화면이 열립니다. 플레이어에는 〈空〉이 먼저 표시되며, 아래로 스크롤하면 11개 수록곡을 각각 선택해 재생할 수 있습니다. Spotify 계정과 브라우저 환경에 따라 미리듣기가 제공될 수 있습니다. [Spotify 임베드 재생 안내](https://developer.spotify.com/documentation/embeds/tutorials/troubleshooting)
 
 ## 검증
 

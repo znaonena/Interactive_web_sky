@@ -5,6 +5,7 @@ import { crossingPose } from '../src/intersection/crossing.ts'
 import { PedestrianEnsemble, validateRoutes } from '../src/intersection/pedestrians.ts'
 import { closestPathDistance, crossingExcursion, pathLength, pathPose, sidewalkRoute } from '../src/intersection/routes.ts'
 import { signalState } from '../src/intersection/traffic.ts'
+import { TRUCK_PARKING, TRUCK_PARKING_END } from '../src/intersection/truck-parking.ts'
 
 test('opposing pedestrians keep to their right on horizontal and vertical crossings', () => {
   const horizontal = { from: [-12.2, -17] as [number, number], to: [12.2, -17] as [number, number], lane: .8 }
@@ -23,7 +24,7 @@ test('opposing pedestrians keep to their right on horizontal and vertical crossi
   }
 })
 
-test('every pedestrian and dog route remains inside its crossing or sidewalk', () => {
+test('every pedestrian route remains inside its crossing or sidewalk', () => {
   assert.doesNotThrow(validateRoutes)
 })
 
@@ -49,6 +50,18 @@ test('crossing walkers continue into the street and return to the opposite walki
     assert.deepEqual(paths.outbound.at(-1), paths.inbound[0])
     assert.deepEqual(paths.inbound.at(-1), [departure.x, departure.z])
     assert.ok(Math.abs(paths.outbound.at(-1)![0]) >= 55)
+  }
+})
+
+test('walkers on the sidewalk and from the crossing stay behind the truck parking bays', () => {
+  const sidewalk = sidewalkRoute([22, -14.5], 1)
+  const crossing = { from: [-12.2, -17] as [number, number], to: [12.2, -17] as [number, number], lane: .85 }
+  const { outbound, inbound } = crossingExcursion(crossing, true)
+  for (const points of [sidewalk.points, outbound, inbound]) {
+    const alongBay = [pathPose(points, closestPathDistance(points, [30, -16]), 1),
+      pathPose(points, closestPathDistance(points, [50, -16]), 1)]
+    assert.ok(alongBay.every(point => point.z < -TRUCK_PARKING.sidewalkEdge))
+    assert.ok(points.some(point => point[0] > TRUCK_PARKING_END))
   }
 })
 
