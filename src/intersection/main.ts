@@ -1,4 +1,5 @@
 import './style.css'
+import { createExampleTracker, track } from './analytics'
 import logoUrl from '../assets/logo-vector.svg'
 import { IntersectionScene } from './scene'
 import { albumPlayerMarkup, createAlbumPlayer } from './album-player'
@@ -30,13 +31,13 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       ${albumPlayerMarkup}
     </dialog>
     <dialog id="social-preview" class="scene-preview social-preview" aria-label="노파티포차오동 공식 SNS">
-      <a href="https://www.instagram.com/nopartyforcaodong/" target="_blank" rel="noopener noreferrer" aria-label="공식 인스타그램 열기 (새 탭)">
+      <a data-platform="instagram" href="https://www.instagram.com/nopartyforcaodong/" target="_blank" rel="noopener noreferrer" aria-label="공식 인스타그램 열기 (새 탭)">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2.5" y="2.5" width="19" height="19" rx="5.4"/><circle cx="12" cy="12" r="4.5"/><circle cx="17.6" cy="6.5" r="1.2" fill="currentColor" stroke="none"/></svg>
       </a>
-      <a href="https://x.com/nopartyforcd" target="_blank" rel="noopener noreferrer" aria-label="공식 X(트위터) 열기 (새 탭)">
+      <a data-platform="x" href="https://x.com/nopartyforcd" target="_blank" rel="noopener noreferrer" aria-label="공식 X(트위터) 열기 (새 탭)">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932 6.064-6.933Zm-1.29 19.49h2.039L6.487 3.242H4.3l13.31 17.401Z"/></svg>
       </a>
-      <a href="https://www.youtube.com/@nopartyforcaodong" target="_blank" rel="noopener noreferrer" aria-label="공식 유튜브 채널 열기 (새 탭)">
+      <a data-platform="youtube" href="https://www.youtube.com/@nopartyforcaodong" target="_blank" rel="noopener noreferrer" aria-label="공식 유튜브 채널 열기 (새 탭)">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M23 7a3 3 0 0 0-2.1-2.1C19 4.4 12 4.4 12 4.4s-7 0-8.9.5A3 3 0 0 0 1 7a27 27 0 0 0 0 10 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5A3 3 0 0 0 23 17a27 27 0 0 0 0-10ZM10 8.6v6.8l5.8-3.4Z"/></svg>
       </a>
       <button class="scene-preview-close" type="button" aria-label="SNS 창 닫기">${previewCloseIcon}</button>
@@ -51,6 +52,15 @@ const focusClose = document.querySelector<HTMLButtonElement>('#focus-close')!
 const musicPreview = document.querySelector<HTMLDialogElement>('#music-preview')!
 const socialPreview = document.querySelector<HTMLDialogElement>('#social-preview')!
 const albumPlayer = createAlbumPlayer(musicPreview)
+const examples = createExampleTracker(!document.hidden)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) examples.hide('tab_hidden')
+  else examples.show()
+})
+window.addEventListener('pagehide', () => examples.hide('page_exit'))
+window.addEventListener('pageshow', () => {
+  if (!document.hidden) examples.show()
+})
 let scene: IntersectionScene | undefined
 
 async function initializeScene() {
@@ -59,11 +69,13 @@ async function initializeScene() {
     await scene.ready
     root.dataset.ready = 'true'
     loading.hidden = true
+    examples.open('intersection')
   } catch (error) {
     scene?.dispose()
     console.error('Intersection scene failed', error)
     loading.hidden = true
     document.querySelector<HTMLElement>('#scene-error')!.hidden = false
+    track('scene_load_error', { example_id: 'intersection' })
   }
 }
 
@@ -73,24 +85,29 @@ requestAnimationFrame(() => requestAnimationFrame(initializeScene))
 canvas.addEventListener('click', event => {
   if (!scene || !loading.hidden || musicPreview.open || socialPreview.open) return
   const action = scene.clickGraphic(event.clientX, event.clientY)
-  if (action === 'focused') {
+  if (typeof action === 'object') {
+    examples.open(action.subject)
     focusClose.hidden = false
     root.classList.add('graphic-focused')
     focusClose.focus({ preventScroll: true })
   } else if (action === 'music') {
     musicPreview.showModal()
+    examples.open('album_player')
     albumPlayer.open()
     scene.setPreviewOpen(true)
   } else if (action === 'social') {
     socialPreview.showModal()
+    examples.open('social_links')
     scene.setPreviewOpen(true)
   } else if (action === 'shopProduct') {
+    track('destination_click', { example_id: 'storefront', destination: 'gimbab_records' })
     window.open('https://www.gimbabrecords.com/product/detail.html?product_no=25501', '_blank', 'noopener,noreferrer')
   }
 })
 
 function leaveFocus() {
-  scene?.leaveFocus()
+  const subject = scene?.leaveFocus()
+  if (subject) examples.close(subject)
   focusClose.hidden = true
   root.classList.remove('graphic-focused')
   canvas.focus({ preventScroll: true })
@@ -111,15 +128,22 @@ function restoreSceneAfterPreview() {
 
 socialPreview.querySelector('button')!.addEventListener('click', () => socialPreview.close())
 socialPreview.addEventListener('click', event => {
+  const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-platform]')
+  if (link) track('destination_click', { example_id: 'social_links', destination: link.dataset.platform! })
   if (event.target === socialPreview) socialPreview.close()
 })
-socialPreview.addEventListener('close', restoreSceneAfterPreview)
+socialPreview.addEventListener('close', () => {
+  if (socialPreview.open) return
+  examples.close('social_links')
+  restoreSceneAfterPreview()
+})
 document.querySelector<HTMLButtonElement>('#music-preview-close')!.addEventListener('click', () => musicPreview.close())
 musicPreview.addEventListener('click', event => {
   if (event.target === musicPreview) musicPreview.close()
 })
 musicPreview.addEventListener('close', () => {
   if (musicPreview.open) return
+  examples.close('album_player')
   albumPlayer.close()
   restoreSceneAfterPreview()
 })
@@ -128,6 +152,7 @@ const toggle = document.querySelector<HTMLButtonElement>('#toggle-interface')!
 toggle.addEventListener('click', () => {
   const hidden = root.classList.toggle('hide-interface')
   toggle.setAttribute('aria-pressed', String(hidden))
+  track('interface_toggle', { example_id: 'intersection', state: hidden ? 'hidden' : 'visible' })
   const label = hidden ? '장면 정보 표시' : '장면 정보 숨기기'
   toggle.setAttribute('aria-label', label)
   toggle.title = label
@@ -142,6 +167,7 @@ fullscreen.addEventListener('click', async () => {
   } catch (error) { console.warn('Fullscreen unavailable', error) }
 })
 document.addEventListener('fullscreenchange', () => {
+  track('fullscreen_change', { example_id: 'intersection', state: document.fullscreenElement ? 'on' : 'off' })
   const label = document.fullscreenElement ? '전체 화면 종료' : '전체 화면'
   fullscreen.setAttribute('aria-label', label)
   fullscreen.title = label

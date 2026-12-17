@@ -471,13 +471,15 @@ export class IntersectionScene {
     this.focus = target
     this.logoShadow.hide()
     this.startCameraMove()
-    return 'focused'
+    return { subject: target.subject }
   }
 
   leaveFocus() {
     if (!this.focus) return
+    const subject = this.focus.subject
     this.focus = undefined
     this.startCameraMove()
+    return subject
   }
 
   private startCameraMove() {

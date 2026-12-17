@@ -1,3 +1,5 @@
+import { track } from './analytics'
+
 const albumUri = 'spotify:album:4jG9BnjtTMttg9E3sfg1B8'
 const tracks = [
   ['6eGUJXdHOrlprCeqohtlW3', '苦難精算師', '4:05'],
@@ -143,6 +145,7 @@ export function createAlbumPlayer(dialog: HTMLDialogElement) {
         showStatus('')
         updateButtons()
       }
+      track('music_select', { example_id: 'album_player', music_item: button.dataset.trackName! })
       requestedPlay = true
       if (fallback) showFallbackPlayer()
       else if (controller) play()
@@ -179,11 +182,16 @@ export function createAlbumPlayer(dialog: HTMLDialogElement) {
           controller = current
           player.querySelector('iframe')?.setAttribute('title', 'Spotify 음악 플레이어')
           current.addListener('playback_update', ({ data }) => {
-            if (current !== controller || (data.playingURI && entity !== albumUri && data.playingURI !== entity)) return
-            const track = data.playingURI || playingTrack
+            if (!dialog.open || current !== controller || (data.playingURI && entity !== albumUri && data.playingURI !== entity)) return
+            const currentUri = data.playingURI || playingTrack
             const playing = !data.isPaused
-            if (track === playingTrack && playing === isPlaying) return
-            playingTrack = track
+            if (currentUri === playingTrack && playing === isPlaying) return
+            if (playing !== isPlaying || (playing && playingTrack && currentUri !== playingTrack)) {
+              const uri = currentUri || entity
+              const musicItem = tracks.find(([id]) => uri === `spotify:track:${id}`)?.[1] ?? '앨범'
+              track(playing ? 'music_play' : 'music_pause', { example_id: 'album_player', music_item: musicItem })
+            }
+            playingTrack = currentUri
             isPlaying = playing
             if (isPlaying) showStatus('')
             updateButtons()
