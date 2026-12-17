@@ -1,5 +1,7 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="UTF-8" />
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-DK0WKNBPJP"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
@@ -9,4 +11,38 @@
     gtag('js', new Date());
     gtag('config', 'G-DK0WKNBPJP');
   </script>
-<meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="theme-color" content="#151b22" /><meta name="description" content="차오동 — 도시의 중심에 놓인 하나의 형태. 검은 크롬 조형물과 사거리의 3D 공간 연구." /><link rel="icon" type="image/svg+xml" href="/src/assets/logo-vector.svg" /><title>차오동 — Form in place</title></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#151b22" />
+  <meta name="description" content="차오동 — 도시의 중심에 놓인 하나의 형태. 검은 크롬 조형물과 사거리의 3D 공간 연구." />
+  <link rel="icon" type="image/svg+xml" href="/src/assets/logo-vector.svg" />
+  <link rel="stylesheet" media="print" onload="this.media='all'"
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Noto+Sans+KR:wght@400;500;600&amp;display=swap" />
+  <title>차오동 — Form in place</title>
+  <style>
+    #startup { position: fixed; inset: 0; display: grid; place-content: center; gap: 1em; background: #151b22; color: #e4e6e5; text-align: center; font: 12px sans-serif; }
+    #startup a { color: inherit; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="startup" role="status">
+      <span id="startup-message">장면을 준비하고 있습니다</span>
+      <a id="startup-retry" hidden>다시 불러오기</a>
+      <noscript>3D 장면을 보려면 JavaScript를 켜 주세요.</noscript>
+    </div>
+  </div>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      if (document.getElementById('startup')) {
+        document.getElementById('startup-message').textContent = '사이트를 불러오지 못했습니다.';
+        var url = new URL(location.href);
+        url.searchParams.set('retry', Date.now());
+        var retry = document.getElementById('startup-retry');
+        retry.href = url.href;
+        retry.hidden = false;
+      }
+    });
+  </script>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

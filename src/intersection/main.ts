@@ -53,7 +53,7 @@ const socialPreview = document.querySelector<HTMLDialogElement>('#social-preview
 const albumPlayer = createAlbumPlayer(musicPreview)
 let scene: IntersectionScene | undefined
 
-requestAnimationFrame(async () => {
+async function initializeScene() {
   try {
     scene = new IntersectionScene(canvas, stage)
     await scene.ready
@@ -65,7 +65,10 @@ requestAnimationFrame(async () => {
     loading.hidden = true
     document.querySelector<HTMLElement>('#scene-error')!.hidden = false
   }
-})
+}
+
+// Let the loading screen paint before the synchronous WebGL setup.
+requestAnimationFrame(() => requestAnimationFrame(initializeScene))
 
 canvas.addEventListener('click', event => {
   if (!scene || !loading.hidden || musicPreview.open || socialPreview.open) return
