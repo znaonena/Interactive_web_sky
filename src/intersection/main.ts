@@ -6,7 +6,6 @@ import { albumPlayerMarkup, createAlbumPlayer } from './album-player'
 
 const previewCloseIcon = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`
 
-document.title = '차오동 — Form in place'
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <main class="intersection hide-interface" id="intersection" aria-label="차오동 로고의 3D 교차로 설치 장면">
     <div class="scene-stage" id="scene-stage">
